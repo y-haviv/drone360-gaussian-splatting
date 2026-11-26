@@ -1,0 +1,5 @@
+# Versions tested together. torch cu128 runs on RTX 20/30/40 and on RTX 50 (Blackwell, sm_120).
+torch==2.7.1
+torchvision==0.22.1
+gsplat==1.5.3
+numpy<2

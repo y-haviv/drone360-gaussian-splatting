@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3D Model Viewer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;650&family=Inter:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm instrument panel over a live 3D scene, nothing competes with the model.
+   IDEA: a parking-garage wayfinding sign: concrete grey plate, safety-yellow accent.
+   PICTURE: the splat model itself, full screen, opening on the drone's own viewpoint.
+   COLOUR and TYPE: night concrete #15171a, panel #22262b, yellow #f2c230; Inter Tight + Inter.
+   LAYOUT: model edge to edge; one compact panel bottom-left; stacks to a bottom sheet on phones. */
+:root{color-scheme:dark;--bg:#15171a;--panel:rgba(30,33,38,.92);--ink:#eceae4;--dim:#a6a8a6;--acc:#f2c230;--line:#3a3f45}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow:hidden}
+#view{position:fixed;inset:0}
+#panel{position:fixed;left:16px;bottom:16px;width:min(380px,calc(100vw - 32px));background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 18px;backdrop-filter:blur(6px);z-index:10}
+h1{font:650 20px/1.15 "Inter Tight",sans-serif;margin:0 0 4px}
+.sub{color:var(--dim);font-size:13px;margin:0 0 12px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+button{font:500 14px Inter,sans-serif;min-height:44px;padding:0 14px;border-radius:8px;border:1px solid var(--line);background:#2c3137;color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--acc)}button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+button.main{background:var(--acc);color:#16150f;border-color:var(--acc)}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px;margin:10px 0 2px}
+.meta{display:flex;justify-content:space-between;color:var(--dim);font-size:13px;font-variant-numeric:tabular-nums}
+details{margin-top:10px;color:var(--dim);font-size:13px}summary{cursor:pointer;color:var(--ink);min-height:28px}
+kbd{font:500 12px Inter,sans-serif;border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 5px;color:var(--ink)}
+dl{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;margin:8px 0 0}dt{white-space:nowrap}dd{margin:0}
+#status{position:fixed;inset:0;display:grid;place-items:center;pointer-events:none;color:var(--dim);font-size:15px;z-index:5}
+@media(max-width:600px){#panel{left:8px;right:8px;bottom:8px;width:auto;padding:12px 14px}h1{font-size:18px}.sub{display:none}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+<script type="importmap">
+{"imports":{
+  "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "@mkkellogg/gaussian-splats-3d":"https://cdn.jsdelivr.net/npm/@mkkellogg/gaussian-splats-3d@0.4.6/build/gaussian-splats-3d.module.js"
+}}
+</script>
+</head>
+<body>
+<div id="view"></div>
+<div id="status">Loading the model…</div>
+<section id="panel" aria-label="Viewer controls">
+  <h1 id="title">3D model</h1>
+  <p class="sub">3D Gaussian Splatting from a 360° drone flight. Sharpest near the flight path.</p>
+  <div class="row">
+    <button class="main" id="play" type="button">Fly the path</button>
+    <button id="home" type="button">Back to the path</button>
+    <button id="line" type="button" aria-pressed="false">Show path</button>
+  </div>
+  <input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Position along the flight path">
+  <div class="meta"><span id="pos">0 m of 0 m</span><span id="mode">Free look</span></div>
+  <details>
+    <summary>Controls</summary>
+    <dl>
+      <dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>move</dd>
+      <dt><kbd>Q</kbd> <kbd>E</kbd></dt><dd>down / up</dd>
+      <dt><kbd>Shift</kbd></dt><dd>move faster</dd>
+      <dt>Drag</dt><dd>look around</dd>
+      <dt>Wheel</dt><dd>move forward / back</dd>
+      <dt>Slider</dt><dd>jump along the flight path</dd>
+    </dl>
+  </details>
+</section>
+<script type="module">
+import * as THREE from "three";
+import * as GS from "@mkkellogg/gaussian-splats-3d";
+{
+  const $ = id => document.getElementById(id);
+  const status = $("status");
+  const meta = await fetch("path.json").then(r => r.json());
+  const up = new THREE.Vector3(...meta.up).normalize();
+  const pts = meta.path.map(p => new THREE.Vector3(...p));
+  const curve = new THREE.CatmullRomCurve3(pts, false, "centripetal");
+  const total = curve.getLength();
+
+  const scene = new THREE.Scene();
+  const lineGeo = new THREE.BufferGeometry().setFromPoints(curve.getSpacedPoints(400));
+  const line = new THREE.Line(lineGeo, new THREE.LineBasicMaterial({ color: 0xf2c230 }));
+  line.visible = false;
+  scene.add(line);
+
+  const p0 = curve.getPointAt(0.06), p1 = curve.getPointAt(0.07);
+  const viewer = new GS.Viewer({
+    rootElement: $("view"), threeScene: scene, cameraUp: meta.up,
+    initialCameraPosition: p0.toArray(), initialCameraLookAt: p1.toArray(),
+    sharedMemoryForWorkers: false, sphericalHarmonicsDegree: 0, useBuiltInControls: false,
+  });
+  try {
+    const url = "scene.splat";
+    await viewer.addSplatScene(url, { format: GS.SceneFormat.Splat, showLoadingUI: true, progressiveLoad: false });
+  } catch (e) {
+    status.textContent = "The model could not be loaded."; throw e;
+  }
+  viewer.start();
+  status.textContent = "";
+  const cam = viewer.camera;
+  cam.up.copy(up);
+
+  // First-person camera: a position and a viewing direction; dragging turns the head.
+  const dir = new THREE.Vector3();
+  const apply = () => cam.lookAt(new THREE.Vector3().addVectors(cam.position, dir));
+  const setView = (pos, look) => { cam.position.copy(pos); dir.subVectors(look, pos).normalize(); apply(); };
+  const move = v => { cam.position.add(v); apply(); };
+  const fwd = () => dir.clone();
+  const turn = (dx, dy) => {
+    dir.applyAxisAngle(up, -dx * 0.004);
+    const right = new THREE.Vector3().crossVectors(dir, up).normalize();
+    const d2 = dir.clone().applyAxisAngle(right, -dy * 0.004);
+    if (Math.abs(d2.dot(up)) < 0.97) dir.copy(d2);
+    dir.normalize(); apply();
+  };
+  let drag = null;
+  $("view").addEventListener("pointerdown", e => { drag = { x: e.clientX, y: e.clientY }; $("view").setPointerCapture(e.pointerId); });
+  $("view").addEventListener("pointermove", e => { if (!drag) return; turn(e.clientX - drag.x, e.clientY - drag.y); drag = { x: e.clientX, y: e.clientY }; });
+  $("view").addEventListener("pointerup", () => drag = null);
+  $("view").style.touchAction = "none";
+
+  let u = 0, playing = false, last = performance.now();
+  const keys = new Set();
+  const showU = () => { $("pos").textContent = `${Math.round(u * total)} m of ${Math.round(total)} m`; $("scrub").value = Math.round(u * 1000); };
+  const goTo = t => {
+    u = Math.min(Math.max(t, 0), 1);
+    const p = curve.getPointAt(u), q = curve.getPointAt(Math.min(u + 0.012, 1));
+    if (u > 0.988) q.copy(p).add(curve.getTangentAt(u));
+    setView(p, q); showU();
+  };
+  const setPlay = on => { playing = on; $("play").textContent = on ? "Pause" : "Fly the path"; $("mode").textContent = on ? "Flying the path" : "Free look"; };
+
+  $("play").onclick = () => { if (!playing && u >= 0.999) u = 0; setPlay(!playing); };
+  $("home").onclick = () => { setPlay(false); goTo(u); };
+  $("scrub").oninput = e => { setPlay(false); goTo(e.target.value / 1000); };
+  $("line").onclick = e => { line.visible = !line.visible; e.target.setAttribute("aria-pressed", line.visible); e.target.textContent = line.visible ? "Hide path" : "Show path"; };
+  addEventListener("keydown", e => { if (e.target.tagName !== "INPUT") { keys.add(e.code); if (/Key[WASDQE]/.test(e.code)) setPlay(false); } });
+  addEventListener("keyup", e => keys.delete(e.code));
+  addEventListener("blur", () => keys.clear());
+  $("view").addEventListener("wheel", e => { e.preventDefault(); setPlay(false); move(fwd().multiplyScalar(-e.deltaY * 0.004)); }, { passive: false });
+  $("view").addEventListener("pointerdown", () => setPlay(false));
+
+  const tick = now => {
+    const dt = Math.min((now - last) / 1000, 0.1); last = now;
+    if (playing) {
+      u += dt * 2.5 / total;                       // 2.5 m/s, close to the drone's speed
+      if (u >= 1) { u = 1; setPlay(false); }
+      goTo(u);
+    } else if (keys.size) {
+      const speed = (keys.has("ShiftLeft") || keys.has("ShiftRight") ? 6 : 2) * dt;
+      const f = fwd(), flat = f.clone().addScaledVector(up, -f.dot(up)).normalize();
+      const right = new THREE.Vector3().crossVectors(flat, up).normalize();
+      const v = new THREE.Vector3();
+      if (keys.has("KeyW")) v.add(flat); if (keys.has("KeyS")) v.sub(flat);
+      if (keys.has("KeyD")) v.add(right); if (keys.has("KeyA")) v.sub(right);
+      if (keys.has("KeyE")) v.add(up); if (keys.has("KeyQ")) v.sub(up);
+      if (v.lengthSq()) move(v.normalize().multiplyScalar(speed));
+    }
+    requestAnimationFrame(tick);
+  };
+  goTo(0.06);   // the first metres are the take-off from the floor, next to the pilot
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

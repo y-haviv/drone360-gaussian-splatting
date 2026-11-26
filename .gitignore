@@ -1,0 +1,68 @@
+# ---- Raw drone / camera data (never published) ----
+*.OSV
+*.osv
+*.LRF
+*.lrf
+*.DAT
+*.dat
+*.SRT
+*.srt
+*.insv
+data/
+flights/
+
+# ---- Generated outputs ----
+runs/
+outputs/
+frames/
+dataset/
+renders/
+exports/
+*.ply
+*.splat
+*.ksplat
+*.spz
+*.ckpt
+*.pt
+*.pth
+*.safetensors
+*.mp4
+!docs/media/*.mp4
+colmap/
+*.db
+*.bin
+
+# ---- Environments, tools and caches ----
+env/
+.venv/
+venv/
+tools/
+bin/
+cache/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+logs/
+state/
+
+# ---- Secrets and local settings ----
+.env
+.env.*
+*.pem
+*.key
+secrets/
+.vscode/
+.idea/
+
+# ---- Local publishing checks (used before every push, not part of the project) ----
+scripts/check_public.py
+scripts/install_hooks.py
+
+# ---- Personal notes (kept outside the repository) ----
+notes/
+*.local.md
+
+# ---- OS files ----
+.DS_Store
+Thumbs.db
+desktop.ini

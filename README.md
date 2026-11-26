@@ -1,0 +1,117 @@
+# drone360: 3D mapping from 360° drone video with Gaussian Splatting
+
+A pipeline that turns a 360° drone video into a 3D model you can move through, using
+[3D Gaussian Splatting](https://repo-sam.inria.fr/fungraph/3d-gaussian-splatting/) (3DGS), and checks the
+reconstructed flight path against the drone's own telemetry.
+
+Built on open-source tools: [nerfstudio](https://github.com/nerfstudio-project/nerfstudio) (splatfacto),
+[gsplat](https://github.com/nerfstudio-project/gsplat), [COLMAP](https://github.com/colmap/colmap) and
+[FFmpeg](https://ffmpeg.org/).
+
+<p align="center">
+  <img src="docs/images/drone360_flythrough.gif" width="420" alt="Fly-through rendered from a 3DGS model of an underground parking garage">
+  <br><em>Rendered from a trained model along the drone's flight path (dataset: underground parking garage).</em>
+</p>
+
+## Method
+
+```mermaid
+flowchart LR
+    V[360° video] --> F[Frames<br/>ffmpeg]
+    F --> P[8 perspective crops<br/>per frame]
+    P --> S[Camera poses<br/>COLMAP]
+    S --> T[3DGS training<br/>splatfacto / gsplat]
+    T --> E[Evaluation<br/>PSNR / SSIM / LPIPS]
+    T --> X[Export<br/>.ply, viewer, fly-through]
+    O[Drone telemetry] --> G[Path validation<br/>and metric scale]
+    S --> G
+```
+
+1. **Frames.** Frames are sampled from the video at a fixed interval, so that neighbouring frames overlap.
+2. **Camera poses.** Each 360° frame is split into 8 ordinary perspective views (COLMAP needs a pinhole-type
+   camera), and COLMAP finds where the camera was for every view (Structure from Motion).
+3. **Training.** splatfacto fits hundreds of thousands of 3D Gaussians to the images.
+4. **Evaluation.** Images held out of training are rendered from the model and compared with the real ones:
+   PSNR and SSIM (higher is better) and LPIPS (lower is better).
+5. **Telemetry.** The flight path recorded by the drone is compared with the COLMAP path, which checks the
+   camera poses and gives the model a scale in metres.
+
+Details: [docs/drone360/pipeline.md](docs/drone360/pipeline.md).
+
+## Datasets and experiments
+
+| Date | Dataset | Capture | Main result | Report |
+|---|---|---|---|---|
+| 11/2026 | Underground parking garage | DJI Avata 360, 142 s, one out-and-back pass | PSNR 28.1 dB on held-out views; path within 0.86 m of telemetry | [garage](docs/experiments/2026-11-garage-360.md) |
+| 11/2026 | Same garage: quality away from the path | train on the first half, test on the second | ~19 dB at 1–4 m from the path; denser frames +1–2 dB | [off-path quality](docs/experiments/2026-11-offpath-quality.md) |
+
+Each new dataset gets its own report in [`docs/experiments/`](docs/experiments) and a row here.
+
+### Example: underground parking garage
+
+| Real image vs model render (held-out views) | Flight path: COLMAP vs telemetry |
+|---|---|
+| <img src="docs/images/drone360_eval_comparison.jpg" width="380"> | <img src="docs/images/drone360_colmap_vs_telemetry.png" width="380"> |
+
+## Main findings so far
+
+- **Quality drops away from the flight path.** Held-out views on the path reach ~28 dB; new views 1–4 m to the
+  side ~19 dB. Changing training settings does not fix this; more frames help a little. The limit is the
+  capture: one pass along one line gives few viewpoints. ([details](docs/experiments/2026-11-offpath-quality.md))
+- **The drone's indoor height estimate drifts.** It ends 1.4 m below take-off although the drone landed where it
+  took off; the COLMAP path closes to within a few cm, and the horizontal paths agree to ~0.2 m.
+  ([details](docs/drone360/telemetry.md#height-drift))
+
+## Running it
+
+```bat
+scripts\windows\setup.bat          :: install (once)
+scripts\windows\check.bat          :: check the installation
+scripts\windows\run.bat flight_pano.mp4 my_run --osv DJI_0001_D.OSV
+scripts\windows\web.bat my_run     :: browser viewer: walk through the model (WASD + mouse)
+```
+
+The input is the 360° panorama exported from DJI Studio ([how](docs/drone360/dji-studio-export.md)),
+plus the drone's `.OSV` file(s) for the telemetry. Options, outputs and troubleshooting:
+[docs/drone360/pipeline.md](docs/drone360/pipeline.md).
+
+**Requirements:** Windows 10/11 and an NVIDIA GPU with driver 570 or newer (CUDA 12.8).
+`setup.bat` installs Python, PyTorch, nerfstudio, gsplat, COLMAP and FFmpeg into the repository folder
+(about 10 GB, git-ignored).
+**Tested on:** Windows 11, RTX 4050 Laptop GPU (6 GB).
+
+## Documentation
+
+| | |
+|---|---|
+| [Pipeline and usage](docs/drone360/pipeline.md) | steps, options, outputs, viewers, troubleshooting |
+| [Exporting from DJI Studio](docs/drone360/dji-studio-export.md) | preparing the input video |
+| [Telemetry](docs/drone360/telemetry.md) | reading the drone's data and validating the camera path |
+| [Experiments](docs/experiments) | one report per dataset / experiment |
+| [Roadmap](docs/roadmap.md) | what comes next |
+
+## Repository layout
+
+```
+├── src/drone360/         pipeline code: frames, SfM, training, evaluation, telemetry, viewers
+├── scripts/
+│   ├── windows/          setup / check / run / view / web / flythrough / pack
+│   └── compare_runs.py   table comparing finished runs
+├── requirements/         pinned dependencies
+└── docs/                 method, experiments, figures
+```
+
+## Limitations
+
+- Views far from the flight path are blurry (see findings above and the [roadmap](docs/roadmap.md)).
+- Windows only for now.
+
+## Acknowledgements
+
+This work builds on nerfstudio, gsplat, COLMAP and FFmpeg; see their licenses.
+The setup script applies two small fixes to installed third-party code, documented in
+[docs/drone360/pipeline.md](docs/drone360/pipeline.md#fixes-applied-to-third-party-code).
+
+## License
+
+[MIT](LICENSE)
