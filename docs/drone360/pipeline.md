@@ -83,7 +83,11 @@ scripts\windows\web.bat campus           :: browser viewer: http://localhost:808
 `web.bat` writes `runs\campus\web\` (a compact `scene.splat`, the flight path and an `index.html`) and serves it.
 The viewer opens **on the flight path** (where the model is sharp) instead of at the scene origin, which is
 usually outside or inside geometry. It has first-person controls (WASD / Q / E, drag to look) and a
-"Fly the path" mode. The folder can be put on any static web host. Only the base colour of each Gaussian is
+"Fly the path" mode, with a key guide in the corner (Shift faster, R back to start, Esc stop).
+**Overview** (button or `O`) shows the whole scene from above: a second, lighter model is written as
+`top.splat` with the ceiling cut away (cut height = the densest layer above the flight path) and far-away
+floaters dropped; drag to rotate, wheel to zoom. The path and its START / END labels are drawn on top of the
+model. `--no-overview` skips it. The folder can be put on any static web host. Only the base colour of each Gaussian is
 kept, so view-dependent shading is lost; the file is about 1/8 of the `.ply`.
 
 To share a model as **one file** (e.g. by e-mail), add `--standalone`:

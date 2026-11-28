@@ -58,6 +58,9 @@ Each new dataset gets its own report in [`docs/experiments/`](docs/experiments) 
 - **Quality drops away from the flight path.** Held-out views on the path reach ~28 dB; new views 1–4 m to the
   side ~19 dB. Changing training settings does not fix this; more frames help a little. The limit is the
   capture: one pass along one line gives few viewpoints. ([details](docs/experiments/2026-11-offpath-quality.md))
+- **More frames help only up to a point.** 160 frames (one every ~0.9 s) instead of 80 improves the model;
+  360 frames give the same quality as 160 at about 5x the processing time.
+  ([details](docs/experiments/2026-11-offpath-quality.md#follow-up-even-more-frames-360-instead-of-160))
 - **The drone's indoor height estimate drifts.** It ends 1.4 m below take-off although the drone landed where it
   took off; the COLMAP path closes to within a few cm, and the horizontal paths agree to ~0.2 m.
   ([details](docs/drone360/telemetry.md#height-drift))

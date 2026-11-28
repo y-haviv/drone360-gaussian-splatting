@@ -49,11 +49,30 @@ configuration.
    from different positions. Improvements have to add information: more viewpoints (capture), higher image
    resolution, or geometric priors (depth/normal supervision).
 
+## Follow-up: even more frames (360 instead of 160)
+
+Since 2x frames helped, the next question was whether to go further. These runs use the full flight with the
+standard split (every 10th image held out), so they measure quality on the path, not off it.
+
+| Run | Frames | Iterations | PSNR | SSIM | LPIPS | Gaussians | SfM | Training |
+|---|---|---|---|---|---|---|---|---|
+| e6 | 160 | 30 000 | 27.56 | 0.909 | 0.274 | 297 k | 66 min | 40 min |
+| e7 | 360 | 30 000 | 27.13 | 0.902 | 0.310 | 125 k | 6.0 h | 66 min |
+| e8 | 360 | 67 500 (densify until 33 750) | 27.60 | 0.907 | 0.288 | 126 k | (from e7) | 4.2 h |
+
+e7 sees each image about half as often as e6, so e8 scales the iterations and the densification window by
+the same factor (2.25x) for a fair comparison. COLMAP registered all 2 880 crops.
+
+**Result: no gain.** With a fair training budget, 360 frames reach the same quality as 160 (PSNR +0.04 dB,
+SSIM and LPIPS slightly worse) at about 5x the total time. Between 80 and 160 frames the extra views added
+information; beyond that, consecutive frames are only ~0.4 s apart and mostly repeat it. 160 frames
+(one every ~0.9 s) stays the setting used for the viewer.
+
 ## Next steps
 
 | Step | Why |
 |---|---|
-| Use denser frames (`--every 0.9`) as the default | e2: the one change that helped, at the cost of SfM time |
+| Use denser frames (`--every 0.9`) as the default | e2: the one change that helped; going further (360 frames) gave no gain |
 | Depth/normal priors from a monocular depth network | constrains geometry where views are few |
 | Flight pattern with lateral offsets / several heights | the most direct fix: real new viewpoints |
 | Keep the leg split + `offpath` as the standard test | every change is judged on what free navigation needs |

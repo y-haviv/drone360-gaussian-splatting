@@ -2,7 +2,7 @@
 
     python -m drone360.web_export <run_name> [--metres-per-unit M] [--min-opacity 0.02]
 
-Writes runs/<run_name>/web/: scene.splat, path.json and index.html (a browser viewer that opens on the
+Writes runs/<run_name>/web/: scene.splat, top.splat (overview without the ceiling), path.json and index.html (a browser viewer that opens on the
 flight path, with first-person controls and a "fly the path" mode). Serve the folder over HTTP to view it:
 scripts\\windows\\web.bat <run_name> does both.
 
@@ -96,22 +96,55 @@ def flight_path(transforms: Path, dataparser: Path, crops: int, metres_per_unit:
     return [(np.mean(groups[k], 0) * metres_per_unit).round(3).tolist() for k in sorted(groups)], up.round(4).tolist()
 
 
-def write_standalone(out: Path, splat: bytes, meta: dict, title: str) -> Path:
-    """One self-contained HTML file: the viewer with the model and the flight path embedded (base64)."""
+def overview_splat(splat: bytes, path: list, up: list, keep: float = 0.5) -> tuple[bytes, float]:
+    """The model without its ceiling, for the overview from above.
+
+    The ceiling height is the densest layer of opaque Gaussians above the flight path (within 4 m of it
+    horizontally); everything from 0.25 m below that layer up is removed. Only the `keep` most important
+    Gaussians are kept (the .splat file is already sorted by importance), to keep the file small, and only
+    those within 8 m of the path horizontally and above the floor, so the map is not hidden by stray floaters.
+    """
+    rec = np.frombuffer(splat, dtype=[("p", "<f4", 3), ("s", "<f4", 3), ("c", "u1", 4), ("r", "u1", 4)])
+    u = np.asarray(up, float)
+    u /= np.linalg.norm(u)
+    P = np.asarray(path, float)
+    h, hp = rec["p"] @ u, P @ u
+    flat = rec["p"] - np.outer(h, u)
+    flat_path = P[:: max(1, len(P) // 80)] - np.outer(P[:: max(1, len(P) // 80)] @ u, u)
+    near = np.zeros(len(rec), bool)
+    for i in range(0, len(rec), 200000):                      # horizontal distance to the path, in chunks
+        d = np.linalg.norm(flat[i:i + 200000, None, :] - flat_path[None], axis=2).min(1)
+        near[i:i + 200000] = d < 4.0
+    solid = near & (rec["c"][:, 3] > 128)
+    above = h[solid] - hp.max()
+    hist, edges = np.histogram(above[(above > 0) & (above < 5)], bins=50, range=(0, 5))
+    if hist.sum() > 1000 and hist.max() > 3 * np.median(hist):
+        cut = hp.max() + edges[hist.argmax()] - 0.25
+    else:
+        cut = hp.max() + 1.0                                  # no clear ceiling (e.g. outdoors)
+    # keep what is near the flight (removes far-away floaters that would hide the map from above)
+    floor = hp.min() - 3.0
+    top = rec[: int(len(rec) * keep)]
+    th = top["p"] @ u
+    tflat = top["p"] - np.outer(th, u)
+    tnear = np.zeros(len(top), bool)
+    for i in range(0, len(top), 200000):
+        d = np.linalg.norm(tflat[i:i + 200000, None, :] - flat_path[None], axis=2).min(1)
+        tnear[i:i + 200000] = d < 8.0
+    top = top[(th < cut) & (th > floor) & tnear]
+    return top.tobytes(), float(cut)
+
+
+def write_standalone(out: Path, files: dict, meta: dict, title: str) -> Path:
+    """One self-contained HTML file: the viewer with the model(s) and the flight path embedded (base64)."""
     import base64
     import html
     page = (Path(__file__).with_name("web") / "viewer.html").read_text(encoding="utf-8")
-    page = page.replace('const meta = await fetch("path.json").then(r => r.json());',
-                        'const meta = JSON.parse(document.getElementById("meta").textContent);')
-    page = page.replace('const url = "scene.splat";',
-                        'const b64 = document.getElementById("splat").textContent.trim();\n'
-                        '    const bin = atob(b64), bytes = new Uint8Array(bin.length);\n'
-                        '    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);\n'
-                        '    const url = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));')
     page = page.replace('<h1 id="title">3D model</h1>', f'<h1 id="title">{html.escape(title)}</h1>')
     page = page.replace("<title>3D Model Viewer</title>", f"<title>{html.escape(title)}</title>")
-    data = ('<script type="application/json" id="meta">' + json.dumps(meta).replace("<", "\\u003c") + "</script>\n"
-            '<script type="text/plain" id="splat">' + base64.b64encode(splat).decode("ascii") + "</script>\n")
+    data = '<script type="application/json" id="meta">' + json.dumps(meta).replace("<", "\\u003c") + "</script>\n"
+    for name, blob in files.items():
+        data += f'<script type="text/plain" id="{name}-b64">' + base64.b64encode(blob).decode("ascii") + "</script>\n"
     page = page.replace('<script type="module">', data + '<script type="module">', 1)
     f = out / "viewer_standalone.html"
     f.write_text(page, encoding="utf-8")
@@ -128,6 +161,8 @@ def main(argv=None) -> int:
                     help="also write viewer_standalone.html: one file with the model inside, opened by double-click "
                          "(no server needed; the browser needs internet once for the 3D library)")
     ap.add_argument("--title", default="3D model", help="title shown in the viewer")
+    ap.add_argument("--no-overview", action="store_true",
+                    help="do not write the overview model (the model without its ceiling, seen from above)")
     a = ap.parse_args(argv)
     rd = Path(a.run)
     if not rd.exists():
@@ -150,11 +185,18 @@ def main(argv=None) -> int:
     (out / "scene.splat").write_bytes(data)
     path, up = flight_path(rd / "dataset" / "transforms.json", dps[-1], a.crops, mpu)
     meta = {"metres_per_unit": round(mpu, 5), "up": up, "path": path, **stats}
+    files = {"scene": data}
+    if not a.no_overview:
+        top, cut = overview_splat(data, path, up)
+        (out / "top.splat").write_bytes(top)
+        files["top"] = top
+        meta["overview"] = {"cut_height": round(cut, 3)}
+        print(f"overview model: ceiling cut at {cut:.2f} m, {len(top) // 32} Gaussians ({len(top) / 1e6:.1f} MB)")
     (out / "path.json").write_text(json.dumps(meta), encoding="utf-8")
     import shutil
     shutil.copyfile(Path(__file__).with_name("web") / "viewer.html", out / "index.html")
     if a.standalone:
-        f = write_standalone(out, data, meta, a.title)
+        f = write_standalone(out, files, meta, a.title)
         print(f"standalone viewer: {f} ({f.stat().st_size / 1e6:.1f} MB)")
     print(f"{stats['gaussians_out']} Gaussians -> {out / 'scene.splat'} ({len(data) / 1e6:.1f} MB), "
           f"{len(path)} path points, {mpu:.3f} m per model unit")
