@@ -44,6 +44,9 @@ Details: [docs/drone360/pipeline.md](docs/drone360/pipeline.md).
 |---|---|---|---|---|
 | 11/2026 | Underground parking garage | DJI Avata 360, 142 s, one out-and-back pass | PSNR 28.1 dB on held-out views; path within 0.86 m of telemetry | [garage](docs/experiments/2026-11-garage-360.md) |
 | 11/2026 | Same garage: quality away from the path | train on the first half, test on the second | ~19 dB at 1–4 m from the path; denser frames +1–2 dB | [off-path quality](docs/experiments/2026-11-offpath-quality.md) |
+| 11/2026 | Same garage: poses from telemetry | telemetry + short COLMAP bootstrap instead of the full mapper | pose step 3x faster, but -2.6 dB PSNR; not adopted | [telemetry SfM](docs/experiments/2026-11-telemetry-sfm.md) |
+| 11/2026 | Same garage: global SfM (GLOMAP) | COLMAP 4 global mapper, crops as one camera rig | pose step 8x faster, but -3.5 dB PSNR; not adopted | [global SfM](docs/experiments/2026-11-global-sfm.md) |
+| 11/2026 | Same garage: floaters off the path | exposure compensation; pruning Gaussians few views rely on | 7.7% fewer Gaussians at equal PSNR; floaters remain (capture limit) | [floaters](docs/experiments/2026-11-floaters.md) |
 
 Each new dataset gets its own report in [`docs/experiments/`](docs/experiments) and a row here.
 
@@ -61,6 +64,9 @@ Each new dataset gets its own report in [`docs/experiments/`](docs/experiments) 
 - **More frames help only up to a point.** 160 frames (one every ~0.9 s) instead of 80 improves the model;
   360 frames give the same quality as 160 at about 5x the processing time.
   ([details](docs/experiments/2026-11-offpath-quality.md#follow-up-even-more-frames-360-instead-of-160))
+- **The browser viewer now shows view-dependent colour.** Keeping the spherical harmonics (degree 2) in a
+  compact export raises held-out PSNR in the browser from 24.0 to 26.3 dB (full model: 27.6).
+  ([details](docs/drone360/pipeline.md))
 - **The drone's indoor height estimate drifts.** It ends 1.4 m below take-off although the drone landed where it
   took off; the COLMAP path closes to within a few cm, and the horizontal paths agree to ~0.2 m.
   ([details](docs/drone360/telemetry.md#height-drift))
@@ -83,6 +89,16 @@ plus the drone's `.OSV` file(s) for the telemetry. Options, outputs and troubles
 (about 10 GB, git-ignored).
 **Tested on:** Windows 11, RTX 4050 Laptop GPU (6 GB).
 
+## Tests
+
+Unit tests for the parts that run without a GPU (telemetry decoding and alignment, held-out split, quality
+versus distance, the browser export) run on every push (GitHub Actions) and locally with:
+
+```bat
+pip install numpy pillow pytest
+pytest -q
+```
+
 ## Documentation
 
 | | |
@@ -101,6 +117,7 @@ plus the drone's `.OSV` file(s) for the telemetry. Options, outputs and troubles
 │   ├── windows/          setup / check / run / view / web / flythrough / pack
 │   └── compare_runs.py   table comparing finished runs
 ├── requirements/         pinned dependencies
+├── tests/                unit tests (CPU only; run by GitHub Actions)
 └── docs/                 method, experiments, figures
 ```
 

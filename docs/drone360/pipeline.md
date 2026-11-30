@@ -87,8 +87,18 @@ usually outside or inside geometry. It has first-person controls (WASD / Q / E, 
 **Overview** (button or `O`) shows the whole scene from above: a second, lighter model is written as
 `top.splat` with the ceiling cut away (cut height = the densest layer above the flight path) and far-away
 floaters dropped; drag to rotate, wheel to zoom. The path and its START / END labels are drawn on top of the
-model. `--no-overview` skips it. The folder can be put on any static web host. Only the base colour of each Gaussian is
-kept, so view-dependent shading is lost; the file is about 1/8 of the `.ply`.
+model. `--no-overview` skips it. The folder can be put on any static web host. The browser file keeps the
+view-dependent colour (spherical harmonics) up to degree 2, the most the browser library renders, in a compact
+quantised format (`scene.d3sh`, about 1/5 of the `.ply`). Measured on the held-out images of the garage model:
+
+| What the browser shows | PSNR | SSIM | LPIPS |
+|---|---|---|---|
+| Full trained model (SH degree 3, for reference) | 27.56 | 0.909 | 0.274 |
+| Base colour only (the earlier `.splat` export) | 24.03 | 0.885 | 0.316 |
+| **Compact export, SH degree 2** (default) | **26.29** | **0.902** | **0.290** |
+
+The export also drops Gaussians that are almost transparent or large and faint (about 3%; no change in PSNR).
+`--sh-degree 0` writes the earlier, smaller base-colour file.
 
 To share a model as **one file** (e.g. by e-mail), add `--standalone`:
 `python -m drone360.web_export <run> --standalone --title "..."` writes `web\viewer_standalone.html` with the model

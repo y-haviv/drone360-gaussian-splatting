@@ -19,7 +19,9 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import struct
 import sys
+import zlib
 from pathlib import Path
 
 import numpy as np
@@ -69,6 +71,83 @@ def to_splat(v: dict, metres_per_unit: float, min_opacity: float) -> tuple[bytes
     return rec.tobytes(), stats
 
 
+# ---------------------------------------------------------------- compact format with view-dependent colour
+# The .splat format keeps one colour per Gaussian. Splatfacto also learns how the colour changes with the
+# viewing direction (spherical harmonics, SH); dropping it costs ~3.5 dB PSNR on the garage model
+# (27.6 -> 24.0). The browser library renders SH up to degree 2, so the compact file keeps degree 1 and 2
+# (8 coefficients per colour channel), quantised to fit an e-mail attachment:
+#   position float32 (a few far-away Gaussians make the bounding box km wide, so 16-bit positions would be
+#   too coarse), log-scale float16, rotation int8, base colour float16, opacity uint8, SH int8 with one
+#   scale per file.  ~53 bytes per Gaussian instead of ~250 in the .ply.
+COMPACT_MAGIC = b"D3SH"
+
+
+def floater_mask(opacity, scale_max, span):
+    """Gaussians that are almost transparent, or large and faint (removing them did not change PSNR on the
+    garage model, see docs/drone360/pipeline.md)."""
+    return (opacity < 0.05) | ((scale_max > 0.02 * span) & (opacity < 0.3))
+
+
+def quantize(xyz, log_scale, rot, f_dc, opacity, sh, sh_scale=None):
+    """Quantise all attributes. Returns the integer arrays and the parameters needed to decode them."""
+    lo, hi = xyz.min(0), xyz.max(0)
+    pos = xyz.astype(np.float32)
+    rot = rot / (np.linalg.norm(rot, axis=1, keepdims=True) + 1e-12)
+    rot_q = np.clip(np.round(rot * 127), -127, 127).astype(np.int8)
+    op_q = np.clip(np.round(opacity * 255), 1, 254).astype(np.uint8)
+    if sh_scale is None:
+        sh_scale = float(np.percentile(np.abs(sh), 99.9)) if sh.size else 1.0
+    sh_q = np.clip(np.round(sh / max(sh_scale, 1e-9) * 127), -127, 127).astype(np.int8)
+    return {"pos": pos, "scale": log_scale.astype(np.float16), "rot": rot_q, "dc": f_dc.astype(np.float16),
+            "op": op_q, "sh": sh_q, "lo": lo, "hi": hi, "sh_scale": sh_scale}
+
+
+def dequantize(q):
+    """Inverse of quantize (what the browser reconstructs); used to measure the quantisation loss."""
+    xyz = q["pos"].astype(np.float64)
+    rot = q["rot"].astype(np.float32) / 127
+    rot /= np.linalg.norm(rot, axis=1, keepdims=True) + 1e-12
+    return (xyz, q["scale"].astype(np.float32), rot, q["dc"].astype(np.float32),
+            q["op"].astype(np.float32) / 255, q["sh"].astype(np.float32) / 127 * q["sh_scale"])
+
+
+def to_compact(v: dict, metres_per_unit: float, sh_degree: int = 2, overview: tuple | None = None):
+    """PLY attributes -> compact binary (header + one block per attribute, which compresses well).
+    With overview=(path, up), also returns the overview model (no ceiling) in the same format, as
+    (data, stats, overview_data, cut); the browser library renders every model of a page with the lowest
+    SH degree among them, so the overview must carry the same colour data."""
+    xyz = np.stack([v["x"], v["y"], v["z"]], 1) * metres_per_unit
+    log_scale = np.stack([v["scale_0"], v["scale_1"], v["scale_2"]], 1) + np.log(metres_per_unit)
+    opacity = 1 / (1 + np.exp(-v["opacity"]))
+    rot = np.stack([v["rot_0"], v["rot_1"], v["rot_2"], v["rot_3"]], 1)
+    f_dc = np.stack([v["f_dc_0"], v["f_dc_1"], v["f_dc_2"]], 1)
+    n_rest = sum(1 for k in v if k.startswith("f_rest_"))
+    per_ch = n_rest // 3                                  # 15 for a degree-3 model
+    K = {0: 0, 1: 3, 2: 8}[min(sh_degree, 2)]
+    K = min(K, per_ch)
+    # PLY order is channel-major: f_rest_{c * per_ch + k}
+    sh = np.stack([np.stack([v[f"f_rest_{c * per_ch + k}"] for k in range(K)], 1) for c in range(3)], 1) \
+        if K else np.zeros((len(xyz), 3, 0), np.float32)
+    ok = np.isfinite(xyz).all(1) & np.isfinite(log_scale).all(1)
+    span = float(np.linalg.norm(np.percentile(xyz[ok], 99, 0) - np.percentile(xyz[ok], 1, 0)))
+    keep = ok & ~floater_mask(opacity, np.exp(log_scale).max(1), span)
+    order = np.argsort(-(np.exp(log_scale[keep]).prod(1) * opacity[keep]))
+    sel = np.flatnonzero(keep)[order]
+    def pack(idx):
+        q = quantize(xyz[idx], log_scale[idx], rot[idx], f_dc[idx], opacity[idx], sh[idx])
+        header = (COMPACT_MAGIC + struct.pack("<III", 2, len(idx), K)
+                  + struct.pack("<7f", *q["lo"], *q["hi"], q["sh_scale"]))
+        return header + b"".join(q[k].tobytes() for k in ("pos", "scale", "rot", "dc", "op", "sh"))
+
+    data = pack(sel)
+    stats = {"gaussians_in": int(len(xyz)), "gaussians_out": int(len(sel)), "floaters_removed": int(ok.sum() - keep.sum()),
+             "sh_coeffs_per_channel": K, "bytes": len(data)}
+    if overview is None:
+        return data, stats
+    mask, cut = overview_mask(xyz[sel], opacity[sel], *overview)
+    return data, stats, pack(sel[mask]), cut
+
+
 def flight_path(transforms: Path, dataparser: Path, crops: int, metres_per_unit: float) -> tuple[list, list]:
     """Camera centre of each 360 frame in model coordinates (mean of its crops), in flight order,
     and the world "up" direction (mean of all camera up vectors; the 8 crops of a frame tilt up and down
@@ -96,43 +175,43 @@ def flight_path(transforms: Path, dataparser: Path, crops: int, metres_per_unit:
     return [(np.mean(groups[k], 0) * metres_per_unit).round(3).tolist() for k in sorted(groups)], up.round(4).tolist()
 
 
-def overview_splat(splat: bytes, path: list, up: list, keep: float = 0.5) -> tuple[bytes, float]:
-    """The model without its ceiling, for the overview from above.
+def overview_mask(xyz: np.ndarray, opacity: np.ndarray, path: list, up: list, keep: float = 0.5) -> tuple[np.ndarray, float]:
+    """Which Gaussians form the model without its ceiling, for the overview from above.
+    `xyz` / `opacity` must be sorted by importance (most important first).
 
     The ceiling height is the densest layer of opaque Gaussians above the flight path (within 4 m of it
     horizontally); everything from 0.25 m below that layer up is removed. Only the `keep` most important
-    Gaussians are kept (the .splat file is already sorted by importance), to keep the file small, and only
-    those within 8 m of the path horizontally and above the floor, so the map is not hidden by stray floaters.
+    Gaussians are kept, to keep the file small, and only those within 8 m of the path horizontally and above
+    the floor, so the map is not hidden by stray floaters.
     """
-    rec = np.frombuffer(splat, dtype=[("p", "<f4", 3), ("s", "<f4", 3), ("c", "u1", 4), ("r", "u1", 4)])
     u = np.asarray(up, float)
     u /= np.linalg.norm(u)
     P = np.asarray(path, float)
-    h, hp = rec["p"] @ u, P @ u
-    flat = rec["p"] - np.outer(h, u)
+    h, hp = xyz @ u, P @ u
+    flat = xyz - np.outer(h, u)
     flat_path = P[:: max(1, len(P) // 80)] - np.outer(P[:: max(1, len(P) // 80)] @ u, u)
-    near = np.zeros(len(rec), bool)
-    for i in range(0, len(rec), 200000):                      # horizontal distance to the path, in chunks
-        d = np.linalg.norm(flat[i:i + 200000, None, :] - flat_path[None], axis=2).min(1)
-        near[i:i + 200000] = d < 4.0
-    solid = near & (rec["c"][:, 3] > 128)
+    dist = np.zeros(len(xyz))
+    for i in range(0, len(xyz), 200000):                      # horizontal distance to the path, in chunks
+        dist[i:i + 200000] = np.linalg.norm(flat[i:i + 200000, None, :] - flat_path[None], axis=2).min(1)
+    solid = (dist < 4.0) & (opacity > 128 / 255)
     above = h[solid] - hp.max()
     hist, edges = np.histogram(above[(above > 0) & (above < 5)], bins=50, range=(0, 5))
     if hist.sum() > 1000 and hist.max() > 3 * np.median(hist):
         cut = hp.max() + edges[hist.argmax()] - 0.25
     else:
         cut = hp.max() + 1.0                                  # no clear ceiling (e.g. outdoors)
-    # keep what is near the flight (removes far-away floaters that would hide the map from above)
     floor = hp.min() - 3.0
-    top = rec[: int(len(rec) * keep)]
-    th = top["p"] @ u
-    tflat = top["p"] - np.outer(th, u)
-    tnear = np.zeros(len(top), bool)
-    for i in range(0, len(top), 200000):
-        d = np.linalg.norm(tflat[i:i + 200000, None, :] - flat_path[None], axis=2).min(1)
-        tnear[i:i + 200000] = d < 8.0
-    top = top[(th < cut) & (th > floor) & tnear]
-    return top.tobytes(), float(cut)
+    mask = np.zeros(len(xyz), bool)
+    mask[: int(len(xyz) * keep)] = True
+    mask &= (h < cut) & (h > floor) & (dist < 8.0)
+    return mask, float(cut)
+
+
+def overview_splat(splat: bytes, path: list, up: list, keep: float = 0.5) -> tuple[bytes, float]:
+    """The overview model in the .splat format (see overview_mask)."""
+    rec = np.frombuffer(splat, dtype=[("p", "<f4", 3), ("s", "<f4", 3), ("c", "u1", 4), ("r", "u1", 4)])
+    mask, cut = overview_mask(rec["p"].astype(np.float64), rec["c"][:, 3] / 255.0, path, up, keep)
+    return rec[mask].tobytes(), cut
 
 
 def write_standalone(out: Path, files: dict, meta: dict, title: str) -> Path:
@@ -163,12 +242,16 @@ def main(argv=None) -> int:
     ap.add_argument("--title", default="3D model", help="title shown in the viewer")
     ap.add_argument("--no-overview", action="store_true",
                     help="do not write the overview model (the model without its ceiling, seen from above)")
+    ap.add_argument("--sh-degree", type=int, default=2, choices=[0, 1, 2],
+                    help="view-dependent colour kept for the browser (default 2, the most the browser library renders; "
+                         "0 = one colour per Gaussian, the older and smaller .splat file)")
+    ap.add_argument("--ply", help="model to export (default: <run>/export/splat.ply)")
     a = ap.parse_args(argv)
     rd = Path(a.run)
     if not rd.exists():
         from drone360.common import KIT
         rd = KIT / "runs" / a.run
-    ply = rd / "export" / "splat.ply"
+    ply = Path(a.ply) if a.ply else rd / "export" / "splat.ply"
     dps = sorted((rd / "outputs").glob("*/splatfacto/*/dataparser_transforms.json"))
     if not ply.exists() or not dps:
         print(f"no exported model in {rd} (run the export step first)")
@@ -181,12 +264,27 @@ def main(argv=None) -> int:
         mpu = float(tel) / float(dp_scale) if tel else 1.0
     out = rd / "web"
     out.mkdir(exist_ok=True)
-    data, stats = to_splat(read_ply(ply), mpu, a.min_opacity)
+    v = read_ply(ply)
+    data, stats = to_splat(v, mpu, a.min_opacity)      # still written: used for the overview model
     (out / "scene.splat").write_bytes(data)
     path, up = flight_path(rd / "dataset" / "transforms.json", dps[-1], a.crops, mpu)
     meta = {"metres_per_unit": round(mpu, 5), "up": up, "path": path, **stats}
     files = {"scene": data}
-    if not a.no_overview:
+    if a.sh_degree > 0:
+        compact, cst, top_c, cut_c = to_compact(v, mpu, a.sh_degree, overview=(path, up))
+        packed = zlib.compress(compact, 9)
+        (out / "scene.d3sh").write_bytes(packed)
+        files["scene"] = packed
+        meta.update({"scene_format": "compact", "deflate": True, "sh_degree": a.sh_degree, "compact": cst})
+        print(f"view-dependent colour (SH degree {a.sh_degree}): {cst['gaussians_out']} Gaussians, "
+              f"{cst['floaters_removed']} floaters removed, {len(packed) / 1e6:.1f} MB")
+    if not a.no_overview and a.sh_degree > 0:
+        top = zlib.compress(top_c, 9)
+        (out / "top.d3sh").write_bytes(top)
+        files["top"] = top
+        meta["overview"] = {"cut_height": round(cut_c, 3)}
+        print(f"overview model: ceiling cut at {cut_c:.2f} m ({len(top) / 1e6:.1f} MB)")
+    elif not a.no_overview:
         top, cut = overview_splat(data, path, up)
         (out / "top.splat").write_bytes(top)
         files["top"] = top

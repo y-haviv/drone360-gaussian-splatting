@@ -12,6 +12,7 @@ Current focus: a better-looking model that can be explored freely, not only alon
 | More frames | **done**: 2x frames gives +1–2 dB near the path; 4.5x gives no further gain ([report](experiments/2026-11-offpath-quality.md)) |
 | Adaptive keyframe selection (overlap- and sharpness-based) | idea |
 | Exposure compensation, pose refinement, anti-aliasing | tried: no gain away from the path |
+| Floaters off the path: exposure compensation, pruning Gaussians few views rely on (`drone360.prune`) | tried: fewer weak Gaussians, visible floaters remain ([report](experiments/2026-11-floaters.md)) |
 | Larger splatfacto configuration, scale regularisation | tried: no gain away from the path |
 | Depth / normal priors from a monocular depth network | idea |
 | Masking moving people before training | idea |
@@ -22,7 +23,9 @@ Current focus: a better-looking model that can be explored freely, not only alon
 | Item | Status |
 |---|---|
 | Explain the height drift between COLMAP and telemetry | **done**: the drift is in the telemetry height (see [telemetry](drone360/telemetry.md#height-drift)) |
-| Use telemetry horizontal position as SfM priors (not the height, indoors) | idea |
+| Poses from telemetry instead of COLMAP's mapper | tried: 3x faster pose step but -2.6 dB PSNR, not adopted ([report](experiments/2026-11-telemetry-sfm.md)) |
+| Global SfM (GLOMAP, COLMAP 4) | tried: needs the 8 crops as a camera rig; 8x faster pose step but -3.5 dB PSNR, not adopted ([report](experiments/2026-11-global-sfm.md)) |
+| Telemetry to choose image pairs for matching (spatial / loop closure), rig-aware bundle adjustment | idea |
 | Decode the DJI Fly flight record (`DJIFlightRecord_*.txt`) with dji-log-parser | planned, needs the files |
 
 ## Data
@@ -30,9 +33,4 @@ Current focus: a better-looking model that can be explored freely, not only alon
 | Item | Status |
 |---|---|
 | Longer flight of a building, inside and outside, one combined map | waiting for data |
-
-## Platform
-
-| Item | Status |
-|---|---|
-| Linux version of the `drone360` setup | if needed |
+| Flight pattern with several heights / parallel passes over the same area | recommended for the next flight: the main limit found so far |
