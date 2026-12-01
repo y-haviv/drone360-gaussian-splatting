@@ -101,3 +101,36 @@ def test_overview_mask_without_ceiling_keeps_a_margin():
     mask, cut = W.overview_mask(xyz, np.full(500, 0.9), path, [0, 0, 1], keep=1.0)
     assert cut == pytest.approx(2.0)                          # path max + 1 m when there is no ceiling
     assert mask.all()
+
+
+def test_overview_mask_outdoors_keeps_the_ground_far_below():
+    # a flight 60 m above the ground, which is seen far to the side: the indoor limits (3 m below the
+    # path, 8 m around it) would remove everything
+    rng = np.random.default_rng(6)
+    path = [[x, 0.0, 60.0] for x in np.linspace(0, 150, 40)]
+    ground = np.c_[rng.uniform(-50, 200, 20000), rng.uniform(-80, 80, 20000), rng.normal(0, 0.3, 20000)]
+    mask, cut = W.overview_mask(ground, np.full(len(ground), 0.9), path, [0, 0, 1], keep=1.0)
+    assert cut == pytest.approx(61.0)                         # no ceiling outdoors
+    assert mask.mean() > 0.95                                 # the ground stays in the overview
+
+
+def test_overview_mask_outdoors_keeps_uneven_ground():
+    # outdoor ground is not flat: 60 m below the path on average, sloping by +-10 m
+    rng = np.random.default_rng(7)
+    path = [[x, 0.0, 60.0] for x in np.linspace(0, 150, 40)]
+    xy = np.c_[rng.uniform(-50, 200, 20000), rng.uniform(-80, 80, 20000)]
+    z = 10.0 * np.sin(xy[:, 0] / 40.0) + rng.normal(0, 0.3, 20000)
+    mask, _ = W.overview_mask(np.c_[xy, z], np.full(len(z), 0.9), path, [0, 0, 1], keep=1.0)
+    assert mask.mean() > 0.95
+
+
+def test_overview_mask_vertical_climb_sees_far():
+    # a climb from 8 m to 120 m: from the top the ground is seen far to the side, so the radius must follow
+    # the highest point of the path, not the lowest
+    rng = np.random.default_rng(8)
+    path = [[0.0, 0.0, z] for z in np.linspace(8, 120, 40)]
+    ground = np.c_[rng.uniform(-150, 150, 20000), rng.uniform(-150, 150, 20000), rng.normal(0, 0.3, 20000)]
+    below = np.c_[rng.uniform(-4, 4, (2000, 2)), rng.normal(0, 0.3, 2000)]   # the ground right under the drone
+    xyz = np.vstack([ground, below])
+    mask, _ = W.overview_mask(xyz, np.full(len(xyz), 0.9), path, [0, 0, 1], keep=1.0)
+    assert mask.mean() > 0.95

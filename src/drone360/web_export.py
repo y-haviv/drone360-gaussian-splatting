@@ -145,6 +145,8 @@ def to_compact(v: dict, metres_per_unit: float, sh_degree: int = 2, overview: tu
     if overview is None:
         return data, stats
     mask, cut = overview_mask(xyz[sel], opacity[sel], *overview)
+    if not mask.any():                                    # nothing left to show from above: no overview
+        return data, stats, None, cut
     return data, stats, pack(sel[mask]), cut
 
 
@@ -181,8 +183,10 @@ def overview_mask(xyz: np.ndarray, opacity: np.ndarray, path: list, up: list, ke
 
     The ceiling height is the densest layer of opaque Gaussians above the flight path (within 4 m of it
     horizontally); everything from 0.25 m below that layer up is removed. Only the `keep` most important
-    Gaussians are kept, to keep the file small, and only those within 8 m of the path horizontally and above
-    the floor, so the map is not hidden by stray floaters.
+    Gaussians are kept, to keep the file small, and only those near the path horizontally and above the
+    floor, so the map is not hidden by stray floaters. Floor and radius follow the height of the flight above
+    the ground, measured from the model: 3 m below and 8 m around the path for a low indoor flight, more for a
+    flight high above the ground (outdoors), where the ground is far below the path and seen far to the side.
     """
     u = np.asarray(up, float)
     u /= np.linalg.norm(u)
@@ -200,10 +204,17 @@ def overview_mask(xyz: np.ndarray, opacity: np.ndarray, path: list, up: list, ke
         cut = hp.max() + edges[hist.argmax()] - 0.25
     else:
         cut = hp.max() + 1.0                                  # no clear ceiling (e.g. outdoors)
-    floor = hp.min() - 3.0
+    # ground: the densest layer of opaque Gaussians below the path (within 4 m of it horizontally), found the
+    # same way as the ceiling; without a clear layer, the indoor default (3 m below the path) is kept
+    depth = hp.min() - h[solid]
+    dh, de = np.histogram(depth[(depth > 0) & (depth < 500)], bins=2000, range=(0, 500))
+    clearance = de[dh.argmax()] if dh.sum() > 200 and dh.max() > 3 * np.median(dh[dh > 0]) else 0.0
+    ground = hp.min() - clearance                            # clearance: flight height above the ground
+    floor = min(hp.min() - 3.0, ground - max(1.0, 0.5 * clearance))   # outdoor ground is not flat
+    radius = max(8.0, 2.0 * (hp.max() - ground))           # from the highest point: a climb sees far
     mask = np.zeros(len(xyz), bool)
     mask[: int(len(xyz) * keep)] = True
-    mask &= (h < cut) & (h > floor) & (dist < 8.0)
+    mask &= (h < cut) & (h > floor) & (dist < radius)
     return mask, float(cut)
 
 
@@ -278,7 +289,9 @@ def main(argv=None) -> int:
         meta.update({"scene_format": "compact", "deflate": True, "sh_degree": a.sh_degree, "compact": cst})
         print(f"view-dependent colour (SH degree {a.sh_degree}): {cst['gaussians_out']} Gaussians, "
               f"{cst['floaters_removed']} floaters removed, {len(packed) / 1e6:.1f} MB")
-    if not a.no_overview and a.sh_degree > 0:
+    if not a.no_overview and a.sh_degree > 0 and top_c is None:
+        print("overview model: empty after the ceiling cut, skipped")
+    elif not a.no_overview and a.sh_degree > 0:
         top = zlib.compress(top_c, 9)
         (out / "top.d3sh").write_bytes(top)
         files["top"] = top

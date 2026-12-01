@@ -47,6 +47,7 @@ Details: [docs/drone360/pipeline.md](docs/drone360/pipeline.md).
 | 11/2026 | Same garage: poses from telemetry | telemetry + short COLMAP bootstrap instead of the full mapper | pose step 3x faster, but -2.6 dB PSNR; not adopted | [telemetry SfM](docs/experiments/2026-11-telemetry-sfm.md) |
 | 11/2026 | Same garage: global SfM (GLOMAP) | COLMAP 4 global mapper, crops as one camera rig | pose step 8x faster, but -3.5 dB PSNR; not adopted | [global SfM](docs/experiments/2026-11-global-sfm.md) |
 | 11/2026 | Same garage: floaters off the path | exposure compensation; pruning Gaussians few views rely on | 7.7% fewer Gaussians at equal PSNR; floaters remain (capture limit) | [floaters](docs/experiments/2026-11-floaters.md) |
+| 11/2026 | Outdoor flights from another pilot (public samples) | DJI Avata 360, 3 clips: lines at ~54 m and ~107 m, a vertical climb; GPS | all run unchanged, every image registered; 32-36 dB PSNR, path 0.1-0.5 m from GPS on the best runs; revealed and fixed viewer bugs | [outdoor samples](docs/experiments/2026-11-outdoor-sample.md) |
 
 Each new dataset gets its own report in [`docs/experiments/`](docs/experiments) and a row here.
 
@@ -56,8 +57,21 @@ Each new dataset gets its own report in [`docs/experiments/`](docs/experiments) 
 |---|---|
 | <img src="docs/images/drone360_eval_comparison.jpg" width="380"> | <img src="docs/images/drone360_colmap_vs_telemetry.png" width="380"> |
 
+### Example: outdoor flights by another pilot
+
+| 54 m line | 107 m line | vertical climb |
+|---|---|---|
+| <img src="docs/images/drone360_outdoor_0002_flythrough.gif" width="260"> | <img src="docs/images/drone360_outdoor_0001_flythrough.gif" width="260"> | <img src="docs/images/drone360_outdoor_0003_flythrough.gif" width="260"> |
+
+Rendered from the trained models; public DJI Avata 360 sample footage, run without changes
+([details](docs/experiments/2026-11-outdoor-sample.md)).
+
 ## Main findings so far
 
+- **The pipeline works on other flights.** Three outdoor flights by another pilot (a 54 m line, a 107 m line, a
+  vertical climb) ran without any change; every image was registered and the camera path agrees with GPS to
+  0.1-0.5 m on the best runs. They also revealed two viewer bugs that the garage hid (now fixed).
+  ([details](docs/experiments/2026-11-outdoor-sample.md))
 - **Quality drops away from the flight path.** Held-out views on the path reach ~28 dB; new views 1–4 m to the
   side ~19 dB. Changing training settings does not fix this; more frames help a little. The limit is the
   capture: one pass along one line gives few viewpoints. ([details](docs/experiments/2026-11-offpath-quality.md))

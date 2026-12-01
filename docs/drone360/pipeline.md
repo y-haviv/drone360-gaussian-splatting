@@ -77,6 +77,7 @@ After a run:
 ```bat
 scripts\windows\view.bat campus          :: interactive viewer, http://localhost:7007
 scripts\windows\flythrough.bat campus    :: video along the flight path: runs\campus\flythrough.mp4
+scripts\windows\flythrough.bat campus --pitch 30   :: the same, view tilted 30 deg down (flights high above the ground)
 scripts\windows\web.bat campus           :: browser viewer: http://localhost:8080
 ```
 
@@ -84,6 +85,9 @@ scripts\windows\web.bat campus           :: browser viewer: http://localhost:808
 The viewer opens **on the flight path** (where the model is sharp) instead of at the scene origin, which is
 usually outside or inside geometry. It has first-person controls (WASD / Q / E, drag to look) and a
 "Fly the path" mode, with a key guide in the corner (Shift faster, R back to start, Esc stop).
+**Chase view** (button or `C`) follows the drone from a short distance behind and slightly above it, with
+the drone shown as a marker; it works with "Fly the path" and the slider. The camera stays close to the path,
+where the model is sharpest.
 **Overview** (button or `O`) shows the whole scene from above: a second, lighter model is written as
 `top.splat` with the ceiling cut away (cut height = the densest layer above the flight path) and far-away
 floaters dropped; drag to rotate, wheel to zoom. The path and its START / END labels are drawn on top of the

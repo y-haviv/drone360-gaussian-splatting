@@ -1,10 +1,11 @@
 """Render a smooth fly-through video of a trained run along the drone's own flight path.
 
-    scripts\\windows\\flythrough.bat <run_name> [--seconds 25] [--res 1280x720] [--fov 90]
+    scripts\\windows\\flythrough.bat <run_name> [--seconds 25] [--res 1280x720] [--fov 90] [--pitch 0]
 
 Output: runs/<run_name>/flythrough.mp4
 The camera follows the (smoothed) positions where the 360 camera actually was, and looks
-in the direction of travel with a level horizon. Every view direction from those positions
+in the direction of travel with a level horizon (or tilted down by --pitch degrees, for flights high
+above the ground). Every view direction from those positions
 was seen by the 360 camera, so the video stays sharp (unlike free navigation far off the path).
 """
 import argparse
@@ -22,6 +23,8 @@ def outer():
     ap.add_argument("--seconds", type=float, default=25.0)
     ap.add_argument("--res", default="1280x720")
     ap.add_argument("--fov", type=float, default=90.0, help="horizontal field of view, degrees")
+    ap.add_argument("--pitch", type=float, default=0.0,
+                    help="tilt the view down by this many degrees (e.g. 30 for a flight high above the ground)")
     a = ap.parse_args()
     rd = KIT / "runs" / a.run
     cfgs = sorted((rd / "outputs").glob("*/splatfacto/*/config.yml"))
@@ -29,11 +32,11 @@ def outer():
         print(f"no trained model in {rd}")
         sys.exit(1)
     cmd = [sys.executable, "-m", "drone360.flythrough", "--inner", str(cfgs[-1].relative_to(rd)),
-           str(a.seconds), a.res, str(a.fov)]
+           str(a.seconds), a.res, str(a.fov), str(a.pitch)]
     sys.exit(subprocess.call(cmd, cwd=rd, env=kit_env()))
 
 
-def inner(cfg, seconds, res, fov):
+def inner(cfg, seconds, res, fov, pitch=0.0):
     import numpy as np
     import torch
     from nerfstudio.cameras.camera_paths import get_interpolated_camera_path
@@ -81,8 +84,10 @@ def inner(cfg, seconds, res, fov):
         last = f
     fwd = smooth(np.array(fwd), 3)
     poses = []
+    tilt = math.radians(pitch)
     for pi, f in zip(p, fwd):
         f = f / np.linalg.norm(f)
+        f = math.cos(tilt) * f - math.sin(tilt) * up   # look down by `pitch` degrees
         r = np.cross(f, up); r /= np.linalg.norm(r)
         u = np.cross(r, f)
         poses.append(np.stack([r, u, -f, pi], axis=1))   # OpenGL camera: looks along -z
@@ -103,6 +108,7 @@ def inner(cfg, seconds, res, fov):
 
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "--inner":
-        inner(sys.argv[2], float(sys.argv[3]), sys.argv[4], float(sys.argv[5]))
+        inner(sys.argv[2], float(sys.argv[3]), sys.argv[4], float(sys.argv[5]),
+              float(sys.argv[6]) if len(sys.argv) > 6 else 0.0)
     else:
         outer()
