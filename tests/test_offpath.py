@@ -27,5 +27,5 @@ def test_analyse_bands(tmp_path):
     res = offpath.analyse(rd)
     assert res["views"] == 3 and res["metres"]
     by_band = {b["from_m"]: b for b in res["bands"]}
-    assert [by_band[b]["views"] for b in (0.0, 0.5, 1.0, 2.0, 4.0)] == [1, 1, 0, 0, 1]
+    assert [by_band[b]["views"] for b in (0.0, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0)] == [1, 1, 0, 0, 1, 0, 0]
     assert by_band[0.0]["psnr_mean"] > by_band[0.5]["psnr_mean"] > by_band[4.0]["psnr_mean"]

@@ -16,7 +16,7 @@ from pathlib import Path
 
 import numpy as np
 
-BANDS = [(0, 0.5), (0.5, 1), (1, 2), (2, 4), (4, 1e9)]
+BANDS = [(0, 0.5), (0.5, 1), (1, 2), (2, 4), (4, 8), (8, 16), (16, 1e9)]   # metres; outdoors held-out views can be far
 
 
 def per_view_psnr(renders: Path) -> list:

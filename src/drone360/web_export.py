@@ -177,6 +177,17 @@ def flight_path(transforms: Path, dataparser: Path, crops: int, metres_per_unit:
     return [(np.mean(groups[k], 0) * metres_per_unit).round(3).tolist() for k in sorted(groups)], up.round(4).tolist()
 
 
+def estimated_metres_per_unit(path_units: list, seconds: float, speed: float = 3.0) -> float | None:
+    """Scale for a flight without telemetry: assume the drone flew at `speed` m/s on average.
+    Only an estimate (good to a factor of ~2), but the viewer's walking speed, chase distance and overview are
+    tuned in metres and are unusable in raw COLMAP units (a whole flight can be ~1 unit long)."""
+    p = np.asarray(path_units, float)
+    length = float(np.linalg.norm(np.diff(p, axis=0), axis=1).sum()) if len(p) > 1 else 0.0
+    if length <= 0 or seconds <= 0:
+        return None
+    return speed * seconds / length
+
+
 def overview_mask(xyz: np.ndarray, opacity: np.ndarray, path: list, up: list, keep: float = 0.5) -> tuple[np.ndarray, float]:
     """Which Gaussians form the model without its ceiling, for the overview from above.
     `xyz` / `opacity` must be sorted by importance (most important first).
@@ -257,6 +268,8 @@ def main(argv=None) -> int:
                     help="view-dependent colour kept for the browser (default 2, the most the browser library renders; "
                          "0 = one colour per Gaussian, the older and smaller .splat file)")
     ap.add_argument("--ply", help="model to export (default: <run>/export/splat.ply)")
+    ap.add_argument("--assume-speed", type=float, default=3.0,
+                    help="flights without telemetry: scale the model so the drone's mean speed is this many m/s")
     a = ap.parse_args(argv)
     rd = Path(a.run)
     if not rd.exists():
@@ -268,11 +281,21 @@ def main(argv=None) -> int:
         print(f"no exported model in {rd} (run the export step first)")
         return 1
     mpu = a.metres_per_unit
+    estimated = False
     if mpu is None:
         steps = json.loads((rd / "state" / "steps.json").read_text(encoding="utf-8")) if (rd / "state" / "steps.json").exists() else {}
         tel = steps.get("telemetry", {}).get("result", {}).get("scale_m_per_colmap_unit")
         dp_scale = json.loads(dps[-1].read_text(encoding="utf-8"))["scale"]
         mpu = float(tel) / float(dp_scale) if tel else 1.0
+        if not tel:
+            fr = steps.get("sfm", {}).get("result", {})
+            fr = fr if "frames_fps" in fr else steps.get("frames", {}).get("result", {})
+            seconds = (fr.get("frames", 0) - 1) / fr["frames_fps"] if fr.get("frames_fps") else 0.0
+            est = estimated_metres_per_unit(flight_path(rd / "dataset" / "transforms.json", dps[-1], a.crops, 1.0)[0],
+                                            seconds, a.assume_speed)
+            if est:
+                mpu, estimated = est, True
+                print(f"no telemetry: scale estimated from a mean speed of {a.assume_speed} m/s over {seconds:.1f} s")
     out = rd / "web"
     out.mkdir(exist_ok=True)
     v = read_ply(ply)
@@ -280,6 +303,8 @@ def main(argv=None) -> int:
     (out / "scene.splat").write_bytes(data)
     path, up = flight_path(rd / "dataset" / "transforms.json", dps[-1], a.crops, mpu)
     meta = {"metres_per_unit": round(mpu, 5), "up": up, "path": path, **stats}
+    if estimated:
+        meta["scale_estimated"] = True
     files = {"scene": data}
     if a.sh_degree > 0:
         compact, cst, top_c, cut_c = to_compact(v, mpu, a.sh_degree, overview=(path, up))

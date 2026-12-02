@@ -134,3 +134,11 @@ def test_overview_mask_vertical_climb_sees_far():
     xyz = np.vstack([ground, below])
     mask, _ = W.overview_mask(xyz, np.full(len(xyz), 0.9), path, [0, 0, 1], keep=1.0)
     assert mask.mean() > 0.95
+
+
+def test_estimated_scale_without_telemetry():
+    # 3 points 0.5 units apart in total 1 unit; 10 s of flight at 3 m/s = 30 m -> 30 m per unit
+    path = [[0, 0, 0], [0.5, 0, 0], [0.5, 0.5, 0]]
+    assert abs(W.estimated_metres_per_unit(path, 10.0, 3.0) - 30.0) < 1e-9
+    assert W.estimated_metres_per_unit([[0, 0, 0]], 10.0) is None
+    assert W.estimated_metres_per_unit(path, 0.0) is None

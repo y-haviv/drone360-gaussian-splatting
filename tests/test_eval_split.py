@@ -27,3 +27,14 @@ def test_fraction_split_removes_lists(tmp_path):
     make_transforms(p)
     assert apply_eval_split(p, "fraction", 8) == {"mode": "fraction"}
     assert "test_filenames" not in json.loads(p.read_text())
+
+
+def test_gap_split_holds_out_the_middle(tmp_path):
+    p = tmp_path / "transforms.json"
+    make_transforms(p, frames=10)
+    r = apply_eval_split(p, "gap", 8)
+    t = json.loads(p.read_text())
+    assert r == {"mode": "gap", "train_images": 64, "test_images": 16}
+    assert t["test_filenames"][0] == "images/frame_00033.jpg"       # 360 frames 5 and 6 of 10
+    assert t["test_filenames"][-1] == "images/frame_00048.jpg"
+    assert "images/frame_00032.jpg" in t["train_filenames"] and "images/frame_00049.jpg" in t["train_filenames"]

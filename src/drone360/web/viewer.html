@@ -278,7 +278,8 @@ import * as GS from "@mkkellogg/gaussian-splats-3d";
 
   let u = 0, playing = false, last = performance.now();
   const keys = new Set();
-  const showU = () => { $("pos").textContent = `${Math.round(u * total)} m of ${Math.round(total)} m`; $("scrub").value = Math.round(u * 1000); };
+  const approx = meta.scale_estimated ? "≈" : "";   // no telemetry: metres estimated from an assumed speed
+  const showU = () => { $("pos").textContent = `${approx}${Math.round(u * total)} m of ${approx}${Math.round(total)} m`; $("scrub").value = Math.round(u * 1000); };
   // Chase view: the camera follows the drone along the path, a short distance behind and slightly above it,
   // looking at it. It stays close to the path, where the drone took its pictures and the model is sharpest
   // (the model is weak far above a single flight line, e.g. near a garage ceiling).

@@ -251,22 +251,28 @@ def apply_eval_split(transforms: Path, mode: str, crops: int) -> dict:
 
     fraction: remove any lists -> nerfstudio's default (90% train, evenly spaced test images).
     leg:      all crops of the 360 frames in the first half of the flight -> train, second half -> test.
+    gap:      all crops of the 360 frames in the middle 20% of the flight -> test, the rest -> train: a stretch of
+              the path the model never saw, with seen positions on both sides of it.
     """
     import re
     t = json.loads(transforms.read_text(encoding="utf-8"))
     for k in ("train_filenames", "val_filenames", "test_filenames"):
         t.pop(k, None)
-    if mode == "leg":
+    if mode in ("leg", "gap"):
         def frame_of(fp):
             return (int(re.search(r"(\d+)", Path(fp).stem).group(1)) - 1) // crops
         frames = sorted({frame_of(f["file_path"]) for f in t["frames"]})
-        cut = frames[len(frames) // 2]
-        train = [f["file_path"] for f in t["frames"] if frame_of(f["file_path"]) < cut]
-        test = [f["file_path"] for f in t["frames"] if frame_of(f["file_path"]) >= cut]
+        if mode == "leg":
+            held = set(frames[len(frames) // 2:])
+        else:
+            lo = round(len(frames) * 0.4)
+            held = set(frames[lo:lo + max(1, round(len(frames) * 0.2))])
+        train = [f["file_path"] for f in t["frames"] if frame_of(f["file_path"]) not in held]
+        test = [f["file_path"] for f in t["frames"] if frame_of(f["file_path"]) in held]
         t["train_filenames"], t["val_filenames"], t["test_filenames"] = train, test, test
     transforms.write_text(json.dumps(t, indent=4), encoding="utf-8")
-    if mode == "leg":
-        return {"mode": "leg", "train_images": len(train), "test_images": len(test)}
+    if mode in ("leg", "gap"):
+        return {"mode": mode, "train_images": len(train), "test_images": len(test)}
     return {"mode": "fraction"}
 
 
@@ -440,10 +446,12 @@ def main() -> int:
     p.add_argument("--downscale", type=int, default=1,
                    help="train on images downscaled by this factor (default 1 = full crop resolution; "
                         "nerfstudio's automatic choice would halve crops larger than 1600 px)")
-    p.add_argument("--eval-split", default="fraction", choices=["fraction", "leg"],
+    p.add_argument("--eval-split", default="fraction", choices=["fraction", "leg", "gap"],
                    help="held-out images: 'fraction' = every 10th image along the path (default); "
                         "'leg' = train on the first half of the flight and test on the second half, i.e. on "
-                        "positions and directions the model never saw (for out-and-back flights)")
+                        "positions and directions the model never saw (for out-and-back flights); "
+                        "'gap' = test on the middle 20%% of the flight, train on the rest (a stretch the model "
+                        "never saw, with seen positions on both sides)")
     p.add_argument("--no-retry", action="store_true",
                    help="do not retry SfM with denser frames when fewer than 90%% of the images register")
     p.add_argument("--live", action="store_true",
