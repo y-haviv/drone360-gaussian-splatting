@@ -46,6 +46,13 @@ dB = held-out PSNR; m = RMS distance between the camera path and the telemetry p
   returns exactly the 3.9.1 result.
 - The `_0003` gain can also be had with 3.9.1 by using denser frames (0.9 s: 31.98 dB, 0.51 m).
 
+<img src="../images/drone360_colmap_versions_psnr.png" width="520">
+
+**Garage camera path vs telemetry, COLMAP 3.11.1 without (left) and with (right) the GPS priors.** Without them
+the end of the path flies off by up to 15 m; with them it follows the telemetry (0.83 m RMS, as COLMAP 3.9.1).
+
+<img src="../images/drone360_garage_colmap311_plain_vs_priors.png" width="760">
+
 ## Conclusion
 
 - **No mapper version is better on every flight.** The pipeline keeps COLMAP 3.9.1.

@@ -48,7 +48,7 @@ Details: [docs/drone360/pipeline.md](docs/drone360/pipeline.md).
 | 11/2026 | Same garage: global SfM (GLOMAP) | COLMAP 4 global mapper, crops as one camera rig | pose step 8x faster, but -3.5 dB PSNR; not adopted | [global SfM](docs/experiments/2026-11-global-sfm.md) |
 | 11/2026 | Same garage: floaters off the path | exposure compensation; pruning Gaussians few views rely on | 7.7% fewer Gaussians at equal PSNR; floaters remain (capture limit) | [floaters](docs/experiments/2026-11-floaters.md) |
 | 11/2026 | Outdoor flights from another pilot (public samples) | DJI Avata 360, 3 clips: lines at ~54 m and ~107 m, a vertical climb; GPS | all run unchanged, every image registered; 32-36 dB PSNR, path 0.1-0.5 m from GPS on the best runs; revealed and fixed viewer bugs | [outdoor samples](docs/experiments/2026-11-outdoor-sample.md) |
-| 12/2026 | Second set of public sample flights | DJI Avata 360: a full orbit, an indoor flight with several passes, a 78 m climb over a pond, a forest without GPS, a lake | 4 of 5 run unchanged (orbit path 0.11 m from GPS, pond height within 5 cm, forest without GPS); the lake fails cleanly (moving water); the forest model is weak (19.9 dB) | [second sample set](docs/experiments/2026-12-second-sample-set.md) |
+| 12/2026 | Second set of public sample flights | DJI Avata 360: a full orbit, an indoor flight with several passes, a 78 m climb over a pond, a forest without GPS, a lake | 4 of 5 run unchanged (orbit path 0.11 m from GPS, pond height within 5 cm, forest without GPS); the lake fails cleanly (moving water); close foliage needs very dense frames (forest 19.9 -> 24.1 dB with 3x the frames) | [second sample set](docs/experiments/2026-12-second-sample-set.md) |
 | 12/2026 | Filling a gap in the flight | hold out the middle 20% of the flight, test there; 4 flights | high straight lines lose 1.6-2.6 dB 16+ m from the path, the orbit 7.7 dB, the indoor flight 8.7 dB: the closer the scene, the faster quality drops; an orbit is not better than a line | [gap test](docs/experiments/2026-12-gap-test.md) |
 | 12/2026 | Newer COLMAP mapper and GPS priors | COLMAP 3.11.1 mapper, with and without the drone's positions as priors, on the same matches | +2.4 dB on one flight, fails on another, equal on the garage (only with the priors); COLMAP 3.9.1 kept | [COLMAP version and GPS priors](docs/experiments/2026-12-colmap-version-gps-priors.md) |
 
@@ -92,7 +92,8 @@ Rendered from the trained models; public DJI Avata 360 sample footage, run witho
   fails on another and bends the garage path unless the drone's GPS positions are added as priors; 3.9.1 stays.
   ([details](docs/experiments/2026-12-colmap-version-gps-priors.md))
 - **Limits found:** moving content (cars, clouds, water) blurs; a flight low over open water cannot be
-  reconstructed; a short, low flight through dense foliage gives a weak model.
+  reconstructed; a short, low flight through dense foliage needs very dense frames (one every 0.2 s: 19.9 ->
+  24.1 dB).
   ([details](docs/experiments/2026-12-second-sample-set.md))
 - **Quality drops away from the flight path.** Held-out views on the path reach ~28 dB; new views 1–4 m to the
   side ~19 dB. Changing training settings does not fix this; more frames help a little. The limit is the

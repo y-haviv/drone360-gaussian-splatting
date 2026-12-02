@@ -22,6 +22,10 @@ else is the normal pipeline; the "normal" column is the usual evaluation (every 
 | `_0033` | full orbit | ~31 m above the ground | 30.19 | 22.50 | **-7.7** | 4-8 m: 24.7, 8-16 m: 22.5, 16+ m: 21.4 |
 | `_0077` | indoor, several passes | walls 2-5 m away | 27.69 | 18.97 | **-8.7** | 0-0.5 m: 22.4, 0.5-1 m: 18.6, 1-2 m: 17.3, 2-4 m: 16.6 |
 
+<img src="../images/drone360_gap_psnr_vs_distance.png" width="640">
+
+PSNR of the held-out views in the hidden part, relative to the normal evaluation of the same flight.
+
 ## Findings
 
 - **The orbit does not fill the gap better than a straight line.** The flight shape is not what decides it.
@@ -34,6 +38,8 @@ else is the normal pipeline; the "normal" column is the usual evaluation (every 
 - In the orbit the geometry of the gap is right (buildings, paths, road); the loss is a semi-transparent haze in
   front of the camera and a smeared sky. Looking inward, sideways or outward makes no difference
   (22.3 / 21.9 / 23.8 dB).
+
+  <img src="../images/drone360_gap_orbit_haze.jpg" width="640">
 - **Haze test:** removing more of the transparent Gaussians lowers the gap PSNR every time
   (`cull_alpha_thresh` 0.1 / 0.2 / 0.4: 22.50 / 21.94 / 20.07 dB, 458k / 375k / 340k Gaussians): the haze is not
   made of faint Gaussians that can simply be culled.
