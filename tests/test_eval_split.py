@@ -38,3 +38,16 @@ def test_gap_split_holds_out_the_middle(tmp_path):
     assert t["test_filenames"][0] == "images/frame_00033.jpg"       # 360 frames 5 and 6 of 10
     assert t["test_filenames"][-1] == "images/frame_00048.jpg"
     assert "images/frame_00032.jpg" in t["train_filenames"] and "images/frame_00049.jpg" in t["train_filenames"]
+
+
+def test_custom_split_from_state_file(tmp_path):
+    (tmp_path / "dataset").mkdir()
+    (tmp_path / "state").mkdir()
+    p = tmp_path / "dataset" / "transforms.json"
+    make_transforms(p, frames=10)
+    (tmp_path / "state" / "split.json").write_text(json.dumps({"test": [8, 9], "drop": [5, 6, 7, 8]}))
+    r = apply_eval_split(p, "custom", 8)
+    t = json.loads(p.read_text())
+    assert r == {"mode": "custom", "train_images": 40, "test_images": 16}     # frames 0-4 train, 8-9 test
+    assert t["train_filenames"][-1] == "images/frame_00040.jpg"
+    assert t["test_filenames"][0] == "images/frame_00065.jpg"

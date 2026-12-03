@@ -253,25 +253,32 @@ def apply_eval_split(transforms: Path, mode: str, crops: int) -> dict:
     leg:      all crops of the 360 frames in the first half of the flight -> train, second half -> test.
     gap:      all crops of the 360 frames in the middle 20% of the flight -> test, the rest -> train: a stretch of
               the path the model never saw, with seen positions on both sides of it.
+    custom:   frames listed in <run>/state/split.json, {"test": [...], "drop": [...]} (0-based 360-frame indices
+              in flight order): "test" frames are held out, "drop" frames are used neither for training nor for
+              testing (e.g. to train on one pass of a multi-pass flight and test on another).
     """
     import re
     t = json.loads(transforms.read_text(encoding="utf-8"))
     for k in ("train_filenames", "val_filenames", "test_filenames"):
         t.pop(k, None)
-    if mode in ("leg", "gap"):
+    if mode in ("leg", "gap", "custom"):
         def frame_of(fp):
             return (int(re.search(r"(\d+)", Path(fp).stem).group(1)) - 1) // crops
         frames = sorted({frame_of(f["file_path"]) for f in t["frames"]})
+        drop = set()
         if mode == "leg":
             held = set(frames[len(frames) // 2:])
+        elif mode == "custom":
+            spec = json.loads((transforms.parent.parent / "state" / "split.json").read_text(encoding="utf-8"))
+            held, drop = set(spec.get("test", [])), set(spec.get("drop", [])) - set(spec.get("test", []))
         else:
             lo = round(len(frames) * 0.4)
             held = set(frames[lo:lo + max(1, round(len(frames) * 0.2))])
-        train = [f["file_path"] for f in t["frames"] if frame_of(f["file_path"]) not in held]
+        train = [f["file_path"] for f in t["frames"] if frame_of(f["file_path"]) not in held | drop]
         test = [f["file_path"] for f in t["frames"] if frame_of(f["file_path"]) in held]
         t["train_filenames"], t["val_filenames"], t["test_filenames"] = train, test, test
     transforms.write_text(json.dumps(t, indent=4), encoding="utf-8")
-    if mode in ("leg", "gap"):
+    if mode in ("leg", "gap", "custom"):
         return {"mode": mode, "train_images": len(train), "test_images": len(test)}
     return {"mode": "fraction"}
 
@@ -446,12 +453,13 @@ def main() -> int:
     p.add_argument("--downscale", type=int, default=1,
                    help="train on images downscaled by this factor (default 1 = full crop resolution; "
                         "nerfstudio's automatic choice would halve crops larger than 1600 px)")
-    p.add_argument("--eval-split", default="fraction", choices=["fraction", "leg", "gap"],
+    p.add_argument("--eval-split", default="fraction", choices=["fraction", "leg", "gap", "custom"],
                    help="held-out images: 'fraction' = every 10th image along the path (default); "
                         "'leg' = train on the first half of the flight and test on the second half, i.e. on "
                         "positions and directions the model never saw (for out-and-back flights); "
                         "'gap' = test on the middle 20%% of the flight, train on the rest (a stretch the model "
-                        "never saw, with seen positions on both sides)")
+                        "never saw, with seen positions on both sides); 'custom' = the frames listed in "
+                        "runs\\<name>\\state\\split.json ({\"test\": [...], \"drop\": [...]}, 0-based frame indices)")
     p.add_argument("--no-retry", action="store_true",
                    help="do not retry SfM with denser frames when fewer than 90%% of the images register")
     p.add_argument("--live", action="store_true",

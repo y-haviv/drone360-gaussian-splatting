@@ -51,6 +51,7 @@ Details: [docs/drone360/pipeline.md](docs/drone360/pipeline.md).
 | 12/2026 | Second set of public sample flights | DJI Avata 360: a full orbit, an indoor flight with several passes, a 78 m climb over a pond, a forest without GPS, a lake | 4 of 5 run unchanged (orbit path 0.11 m from GPS, pond height within 5 cm, forest without GPS); the lake fails cleanly (moving water); close foliage needs very dense frames (forest 19.9 -> 24.1 dB with 3x the frames) | [second sample set](docs/experiments/2026-12-second-sample-set.md) |
 | 12/2026 | Filling a gap in the flight | hold out the middle 20% of the flight, test there; 4 flights | high straight lines lose 1.6-2.6 dB 16+ m from the path, the orbit 7.7 dB, the indoor flight 8.7 dB: the closer the scene, the faster quality drops; an orbit is not better than a line | [gap test](docs/experiments/2026-12-gap-test.md) |
 | 12/2026 | Newer COLMAP mapper and GPS priors | COLMAP 3.11.1 mapper, with and without the drone's positions as priors, on the same matches | +2.4 dB on one flight, fails on another, equal on the garage (only with the priors); COLMAP 3.9.1 kept | [COLMAP version and GPS priors](docs/experiments/2026-12-colmap-version-gps-priors.md) |
+| 12/2026 | Accuracy against laser ground truth; value of extra passes | public handheld 360 dataset with LiDAR poses (Holo360D): a hall, a corridor, streets; same held-out loop trained with 0/1/2 nearby passes | camera path within 7 cm of the ground truth with dense frames (20-30 cm median where registration struggles); a parallel pass 1.4 m away +1.8 dB, the spot itself +5 dB | [ground truth and extra passes](docs/experiments/2026-12-ground-truth-holo360d.md) |
 
 Each new dataset gets its own report in [`docs/experiments/`](docs/experiments) and a row here.
 
@@ -88,6 +89,10 @@ Rendered from the trained models; public DJI Avata 360 sample footage, run witho
   Hiding the middle of the flight costs high straight lines 1.6-2.6 dB even 16+ m away, but the orbit 7.7 dB and
   the indoor flight 8.7 dB (even 0.5 m from another pass). Close scenes (a garage, a room) need dense passes at
   several heights and headings. ([details](docs/experiments/2026-12-gap-test.md))
+- **The camera path is accurate to centimetres, and extra passes pay off measurably.** Against laser-scanned
+  ground truth the COLMAP path is within 7 cm (dense frames, corridor) to 20-30 cm (median, harder scenes). On the
+  same held-out loop, a parallel pass 1.4 m away adds +1.8 dB and covering the spot itself +5 dB - but only where
+  the poses are right. ([details](docs/experiments/2026-12-ground-truth-holo360d.md))
 - **A newer COLMAP is not better everywhere.** On the same matches the 3.11.1 mapper gains 2.4 dB on one flight,
   fails on another and bends the garage path unless the drone's GPS positions are added as priors; 3.9.1 stays.
   ([details](docs/experiments/2026-12-colmap-version-gps-priors.md))

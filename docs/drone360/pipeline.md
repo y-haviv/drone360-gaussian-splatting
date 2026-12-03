@@ -63,7 +63,7 @@ time line.
 | `--cache-images cpu\|gpu` | cpu | where training images are kept (gpu is faster, needs more memory) |
 | `--live` | off | open the web viewer during training (http://localhost:7007, ~20% slower) |
 | `--no-retry` | off | disable the automatic SfM retry |
-| `--eval-split fraction\|leg\|gap` | fraction | `leg`: train on the first half of the flight, test on the second; `gap`: hold out the middle 20% of the flight (views the model never saw); analyse either with `python -m drone360.offpath <run>` (PSNR by distance from the training cameras, up to 16+ m) |
+| `--eval-split fraction\|leg\|gap\|custom` | fraction | `leg`: train on the first half of the flight, test on the second; `gap`: hold out the middle 20% of the flight (views the model never saw); `custom`: the 360 frames listed in `runs\<name>\state\split.json` (`{"test": [...], "drop": [...]}`, 0-based) are held out / left out; analyse either with `python -m drone360.offpath <run>` (PSNR by distance from the training cameras, up to 16+ m) |
 | `--method splatfacto\|splatfacto-big` | splatfacto | nerfstudio configuration |
 | `--ns-args "..."` | – | extra nerfstudio training options |
 | `--downscale N` | 1 | train on images downscaled by N |
