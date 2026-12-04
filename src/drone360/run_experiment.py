@@ -136,6 +136,11 @@ def step_sfm(a, rd: Path, log: Log) -> dict:
     # Sequential matching: match each crop with the crops of the next --match-frames 360 frames (see setup patch)
     os.environ["DRONE360_SEQ_OVERLAP"] = str(a.crops * a.match_frames)
     log(f"COLMAP sequential matching overlap: {a.crops * a.match_frames} images ({a.match_frames} frames ahead)")
+    use_masks = (rd / "masks").is_dir()
+    if use_masks:
+        from drone360 import masks
+        log(f"masks: {masks.apply_to_frames(rd)} frames greyed where masked (no retry with re-extracted frames)")
+        a.no_retry = True
     try:
         res = sfm_once(a, rd, log)
     except StepError as e:
@@ -180,6 +185,9 @@ def step_sfm(a, rd: Path, log: Log) -> dict:
         raise StepError(f"COLMAP registered only {res['registered']}/{res['images']} images ({res['registration_pct']}%), "
                         f"below {MIN_REGISTERED_PCT}%. Models found: {res['colmap_models']}. Check the video "
                         f"(blur, coverage), or try --every 1.0.")
+    if use_masks:
+        res["masked_crops"] = masks.crop_masks(rd, a.crops)
+        log(f"masks: {res['masked_crops']} crops get a mask in transforms.json")
     return res
 
 
@@ -293,6 +301,10 @@ def step_eval(a, rd: Path, log: Log) -> dict:
     res = json.loads((rd / "eval.json").read_text(encoding="utf-8"))["results"]
     out = {k: round(float(res[k]), 4) for k in ("psnr", "ssim", "lpips", "fps") if k in res}
     out.update(comparison_figure(renders, rd / "figures" / "eval_comparison.jpg"))
+    t = json.loads((rd / "dataset" / "transforms.json").read_text(encoding="utf-8"))
+    if any("mask_path" in f for f in t["frames"]):
+        from drone360 import masks
+        out.update(masks.masked_psnr(renders, t) or {})
     return out
 
 
