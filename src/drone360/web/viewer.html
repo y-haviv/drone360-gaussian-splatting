@@ -57,6 +57,8 @@ button[aria-pressed=true]{border-color:var(--acc);color:var(--acc)}
     <button id="line" type="button" aria-pressed="false">Show path</button>
     <button id="chase" type="button" aria-pressed="false">Chase view</button>
     <button id="over" type="button" aria-pressed="false" hidden>Overview</button>
+    <button id="coll" type="button" aria-pressed="true" hidden>Walls: solid</button>
+    <button id="obst" type="button" aria-pressed="false" hidden>Show obstacles</button>
   </div>
   <input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Position along the flight path">
   <div class="meta"><span id="pos">0 m of 0 m</span><span id="mode">Free look</span></div>
@@ -72,6 +74,8 @@ button[aria-pressed=true]{border-color:var(--acc);color:var(--acc)}
       <dt><kbd>C</kbd></dt><dd>chase view: follow the drone from behind and above</dd>
       <dt><kbd>O</kbd></dt><dd>overview from above (drag to rotate, wheel to zoom)</dd>
       <dt><kbd>R</kbd></dt><dd>back to the start of the path</dd>
+      <dt><kbd>X</kbd></dt><dd>walls solid / fly through walls</dd>
+      <dt><kbd>B</kbd></dt><dd>show / hide the obstacles around you</dd>
       <dt><kbd>Esc</kbd></dt><dd>stop the flight / leave the overview</dd>
     </dl>
   </details>
@@ -79,7 +83,7 @@ button[aria-pressed=true]{border-color:var(--acc);color:var(--acc)}
 <div id="keys" aria-hidden="true">
   <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move</span><span><kbd>Shift</kbd> faster</span>
   <span><kbd>Q</kbd>/<kbd>E</kbd> down / up</span><span>Drag look</span><span>Wheel forward</span>
-  <span><kbd>C</kbd> chase</span><span><kbd>O</kbd> overview</span><span><kbd>R</kbd> reset</span><span><kbd>Esc</kbd> stop</span>
+  <span><kbd>C</kbd> chase</span><span><kbd>O</kbd> overview</span><span><kbd>X</kbd> walls</span><span><kbd>B</kbd> obstacles</span><span><kbd>R</kbd> reset</span><span><kbd>Esc</kbd> stop</span>
 </div>
 <script type="module">
 import * as THREE from "three";
@@ -165,6 +169,32 @@ import * as GS from "@mkkellogg/gaussian-splats-3d";
   const hasOverview = !!meta.overview;
   const up = new THREE.Vector3(...meta.up).normalize();
   const pts = meta.path.map(p => new THREE.Vector3(...p));
+  // Collision map (written by web_export): voxels of the model that are solid (walls, pillars, floor).
+  // In free flight the camera stops in front of them instead of passing through.
+  let occ = null;
+  if (meta.collision) {
+    try {
+      const c = meta.collision;
+      occ = { bits: await inflate(await fileBytes("occ", ".bin")), o: c.origin, v: c.voxel, d: c.dims };
+    } catch (e) { console.warn("collision map not usable", e); occ = null; }
+  }
+  const solid = p => {
+    const i = Math.floor((p.x - occ.o[0]) / occ.v), j = Math.floor((p.y - occ.o[1]) / occ.v), k = Math.floor((p.z - occ.o[2]) / occ.v);
+    if (i < 0 || j < 0 || k < 0 || i >= occ.d[0] || j >= occ.d[1] || k >= occ.d[2]) return false;
+    const n = (i * occ.d[1] + j) * occ.d[2] + k;
+    return (occ.bits[n >> 3] & (128 >> (n & 7))) !== 0;
+  };
+  // The camera keeps CLEARANCE metres from solid space: closer than that, a wall fills the view as a blur.
+  const CLEARANCE = 0.5;
+  const hits = (from, v) => {         // would the move from `from` by `v` come within CLEARANCE of solid space?
+    const len = v.length();
+    if (len < 1e-9) return false;
+    const reach = len + CLEARANCE, steps = Math.max(1, Math.ceil(reach / (occ.v * 0.4)));
+    const d = v.clone().divideScalar(len), p = new THREE.Vector3();
+    for (let s = 1; s <= steps; s++) if (solid(p.copy(from).addScaledVector(d, reach * s / steps))) return true;
+    return false;
+  };
+  let collide = !!occ;
   const curve = new THREE.CatmullRomCurve3(pts, false, "centripetal");
   const total = curve.getLength();
 
@@ -232,7 +262,21 @@ import * as GS from "@mkkellogg/gaussian-splats-3d";
   const dir = new THREE.Vector3();
   const apply = () => cam.lookAt(new THREE.Vector3().addVectors(cam.position, dir));
   const setView = (pos, look) => { cam.position.copy(pos); dir.subVectors(look, pos).normalize(); apply(); };
-  const move = v => { cam.position.add(v); apply(); };
+  let bumpUntil = 0;
+  const move = v => {
+    // walls are solid: a blocked move keeps only its free part (level and vertical separately), so the camera
+    // slides along a wall instead of sticking to it. Inside solid space (e.g. after flying with walls off)
+    // every move is allowed, to get out.
+    if (collide && !solid(cam.position) && hits(cam.position, v)) {
+      const vu = up.clone().multiplyScalar(v.dot(up)), vl = v.clone().sub(vu);
+      v = new THREE.Vector3();
+      if (!hits(cam.position, vl)) v.add(vl);
+      if (!hits(cam.position.clone().add(v), vu)) v.add(vu);
+      bumpUntil = performance.now() + 700;
+      $("mode").textContent = "Obstacle";
+    }
+    cam.position.add(v); apply();
+  };
   const fwd = () => dir.clone();
   const turn = (dx, dy) => {
     dir.applyAxisAngle(up, -dx * 0.004);
@@ -324,6 +368,51 @@ import * as GS from "@mkkellogg/gaussian-splats-3d";
     }
     showU();
   };
+  // obstacles near the camera, drawn as points (B); recomputed as the camera moves
+  let solidCentres = null, obstPts = null, obstAt = null;
+  const OBST_RADIUS = 6;
+  const showObstacles = on => {
+    if (!occ) return;
+    if (on && !obstPts) {
+      const list = [], [nx, ny, nz] = occ.d;
+      for (let b = 0; b < occ.bits.length; b++) {
+        const byte = occ.bits[b]; if (!byte) continue;
+        for (let t = 0; t < 8; t++) if (byte & (128 >> t)) {
+          const n = b * 8 + t, k = n % nz, j = Math.floor(n / nz) % ny, i = Math.floor(n / (ny * nz));
+          if (i < nx) list.push(occ.o[0] + (i + 0.5) * occ.v, occ.o[1] + (j + 0.5) * occ.v, occ.o[2] + (k + 0.5) * occ.v);
+        }
+      }
+      solidCentres = new Float32Array(list);
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(solidCentres.length), 3));
+      obstPts = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xff5a4a, size: occ.v * 0.45, sizeAttenuation: true,
+        transparent: true, opacity: 0.6, depthTest: false }));
+      obstPts.renderOrder = 9; obstPts.frustumCulled = false; scene.add(obstPts);
+    }
+    if (obstPts) obstPts.visible = on;
+    obstAt = null;
+    $("obst").setAttribute("aria-pressed", on); $("obst").textContent = on ? "Hide obstacles" : "Show obstacles";
+  };
+  const updateObstacles = () => {
+    if (!obstPts || !obstPts.visible) return;
+    const c = cam.position;
+    if (obstAt && obstAt.distanceTo(c) < 0.5) return;
+    obstAt = c.clone();
+    const pos = obstPts.geometry.attributes.position, a = pos.array, r2 = OBST_RADIUS * OBST_RADIUS;
+    let m = 0;
+    for (let i = 0; i < solidCentres.length; i += 3) {
+      const dx = solidCentres[i] - c.x, dy = solidCentres[i + 1] - c.y, dz = solidCentres[i + 2] - c.z;
+      if (dx * dx + dy * dy + dz * dz < r2) { a[m++] = solidCentres[i]; a[m++] = solidCentres[i + 1]; a[m++] = solidCentres[i + 2]; }
+    }
+    pos.needsUpdate = true; obstPts.geometry.setDrawRange(0, m / 3);
+  };
+  const setCollide = on => {
+    collide = on && !!occ;
+    $("coll").setAttribute("aria-pressed", collide); $("coll").textContent = collide ? "Walls: solid" : "Walls: off";
+  };
+  if (occ) { $("coll").hidden = false; $("obst").hidden = false; }
+  $("coll").onclick = () => setCollide(!collide);
+  $("obst").onclick = () => showObstacles(!(obstPts && obstPts.visible));
   const modeText = () => playing ? (chase ? "Chasing the drone" : "Flying the path") : (chase ? "Chase view" : "Free look");
   const setPlay = on => { playing = on; $("play").textContent = on ? "Pause" : "Fly the path"; $("mode").textContent = modeText(); };
   const setChase = on => {
@@ -343,6 +432,8 @@ import * as GS from "@mkkellogg/gaussian-splats-3d";
     if (e.code === "KeyR") { setOverview(false); setPlay(false); goTo(START_U); return; }
     if (e.code === "KeyO") { setOverview(!orbit.on); return; }
     if (e.code === "KeyC") { setChase(!chase); return; }
+    if (e.code === "KeyX") { setCollide(!collide); return; }
+    if (e.code === "KeyB") { showObstacles(!(obstPts && obstPts.visible)); return; }
     keys.add(e.code);
     if (/Key[WASDQE]/.test(e.code)) { setPlay(false); setOverview(false); }
   });
@@ -371,9 +462,11 @@ import * as GS from "@mkkellogg/gaussian-splats-3d";
       if (keys.has("KeyE")) v.add(up); if (keys.has("KeyQ")) v.sub(up);
       if (v.lengthSq()) move(v.normalize().multiplyScalar(speed));
     }
-    // the overlay canvas is shown only while the path is visible (an empty WebGL canvas can cover the model)
+    if (bumpUntil && now > bumpUntil) { bumpUntil = 0; $("mode").textContent = modeText(); }
+    updateObstacles();
+    // the overlay canvas is shown only while it draws something (an empty WebGL canvas can cover the model)
     const ov = $("overlay");
-    if (line.visible || drone.visible) { if (ov.style.display) ov.style.display = ""; overlay.render(scene, cam); }
+    if (line.visible || drone.visible || (obstPts && obstPts.visible)) { if (ov.style.display) ov.style.display = ""; overlay.render(scene, cam); }
     else if (ov.style.display !== "none") ov.style.display = "none";
     requestAnimationFrame(tick);
   };

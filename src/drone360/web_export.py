@@ -270,6 +270,9 @@ def main(argv=None) -> int:
     ap.add_argument("--ply", help="model to export (default: <run>/export/splat.ply)")
     ap.add_argument("--assume-speed", type=float, default=3.0,
                     help="flights without telemetry: scale the model so the drone's mean speed is this many m/s")
+    ap.add_argument("--no-collision", action="store_true",
+                    help="do not write the collision map (solid walls in free flight, see collision.py)")
+    ap.add_argument("--collision-voxel", type=float, default=0.2, help="collision map voxel size in metres (default 0.2)")
     a = ap.parse_args(argv)
     rd = Path(a.run)
     if not rd.exists():
@@ -328,6 +331,19 @@ def main(argv=None) -> int:
         files["top"] = top
         meta["overview"] = {"cut_height": round(cut, 3)}
         print(f"overview model: ceiling cut at {cut:.2f} m, {len(top) // 32} Gaussians ({len(top) / 1e6:.1f} MB)")
+    if not a.no_collision:
+        from drone360 import collision
+        xyz = np.stack([v["x"], v["y"], v["z"]], 1) * mpu
+        opacity = 1 / (1 + np.exp(-np.asarray(v["opacity"], float)))
+        scale_max = np.exp(np.max(np.stack([v["scale_0"], v["scale_1"], v["scale_2"]], 1), 1)) * mpu
+        grid, origin, cst = collision.build(xyz, opacity, scale_max, path, up, voxel=a.collision_voxel)
+        occ, head = collision.encode(grid, origin, cst["voxel_m"])
+        (out / "occ.bin").write_bytes(occ)
+        files["occ"] = occ
+        meta["collision"] = {**head, "stats": cst}
+        print(f"collision map: {cst['solid_voxels']} solid voxels of {cst['voxel_m']} m ({len(occ) / 1e3:.0f} KB); "
+              f"rays from the path that hit a wall within 40 m: {cst['ray_hit_pct']}%, "
+              f"path points with an obstacle within reach before clearing: {cst['path_blocked_pct']}%")
     (out / "path.json").write_text(json.dumps(meta), encoding="utf-8")
     import shutil
     shutil.copyfile(Path(__file__).with_name("web") / "viewer.html", out / "index.html")

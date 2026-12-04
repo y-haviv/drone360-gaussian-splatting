@@ -15,7 +15,8 @@ Current focus: a better-looking model that can be explored freely, not only alon
 | Floaters off the path: exposure compensation, pruning Gaussians few views rely on (`drone360.prune`) | tried: fewer weak Gaussians, visible floaters remain ([report](experiments/2026-11-floaters.md)) |
 | Larger splatfacto configuration, scale regularisation | tried: no gain away from the path |
 | Depth / normal priors from a monocular depth network | idea |
-| Masking moving people before training | idea |
+| Masking what moves with the camera (operator, rig) before SfM and training: a `masks/` folder per run | **done**: on a handheld 360 dataset the camera path error fell from 0.53 m to 0.04 m RMS (`drone360.masks`) |
+| Collision map: walls solid when flying freely in the viewer (`X`), obstacles shown (`B`) | **done** (`drone360.collision`, written by `web_export`) |
 | Each change measured before/after on the same data and documented in `docs/experiments/` | ongoing |
 
 ## Telemetry
