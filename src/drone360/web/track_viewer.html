@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flight track</title>
+<style>
+/* Flight track viewer: the 3D path on the left, the 360 picture of the selected moment on the right, a
+   timeline with the height profile below. Dark instrument-panel look, one accent (amber) for "now". */
+:root{--bg:#121416;--panel:#1b1e22;--line:#2c3137;--ink:#e8eaed;--dim:#9aa3ad;--now:#f2b33d;--path:#4fb0e8}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+#app{display:grid;grid-template-rows:auto 1fr auto;height:100%}
+header{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 18px;padding:10px 16px;border-bottom:1px solid var(--line)}
+h1{font-size:17px;margin:0;font-weight:600}
+.facts{display:flex;flex-wrap:wrap;gap:4px 16px;color:var(--dim);font-size:13px}
+.facts b{color:var(--ink);font-weight:600}
+main{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,6fr);min-height:0}
+.pane{position:relative;min-height:0;border-right:1px solid var(--line);overflow:hidden}
+.pane:last-child{border-right:0}
+.pane canvas.gl{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.tag{position:absolute;left:10px;top:8px;font-size:12px;color:var(--dim);background:rgba(18,20,22,.7);padding:2px 8px;border-radius:6px;pointer-events:none}
+.hint{position:absolute;right:10px;bottom:8px;font-size:12px;color:var(--dim);background:rgba(18,20,22,.7);padding:2px 8px;border-radius:6px;pointer-events:none}
+#status{position:absolute;inset:0;display:grid;place-items:center;color:var(--dim)}
+footer{border-top:1px solid var(--line);padding:8px 14px 10px;display:grid;gap:6px}
+#profile{width:100%;height:54px;display:block;cursor:pointer}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
+button,select{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;min-height:36px;padding:0 12px;cursor:pointer}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--now);outline-offset:2px}
+button.main{background:var(--now);color:#16150f;border-color:var(--now);font-weight:600;min-width:84px}
+button[aria-pressed="true"]{border-color:var(--now);color:var(--now)}
+input[type=range]{flex:1 1 260px;accent-color:var(--now);height:28px}
+.read{display:flex;flex-wrap:wrap;gap:2px 16px;color:var(--dim);font-variant-numeric:tabular-nums;font-size:13px}
+.read b{color:var(--ink);font-weight:600}
+@media (max-width:760px){main{grid-template-columns:1fr;grid-template-rows:minmax(0,4fr) minmax(0,5fr)}.pane{border-right:0;border-bottom:1px solid var(--line)}.hint{display:none}}
+</style>
+<script type="importmap">
+{"imports":{
+  "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+}}
+</script>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1 id="title">Flight track</h1>
+    <div class="facts" id="facts"></div>
+  </header>
+  <main>
+    <section class="pane" aria-label="Flight path in 3D">
+      <canvas class="gl" id="map"></canvas>
+      <span class="tag">Flight path · colour = height</span>
+      <span class="hint">Drag to rotate · wheel to zoom · click the path to jump · <kbd>F</kbd> fit</span>
+    </section>
+    <section class="pane" aria-label="360 view at the selected moment">
+      <canvas class="gl" id="pano"></canvas>
+      <span class="tag" id="pantag">360 view</span>
+      <span class="hint">Drag to look around · wheel to zoom</span>
+      <div id="status">Loading…</div>
+    </section>
+  </main>
+  <footer>
+    <canvas id="profile" aria-label="Height over time; click to jump"></canvas>
+    <div class="bar">
+      <button class="main" id="play" type="button">Play</button>
+      <input id="time" type="range" min="0" max="1000" value="0" aria-label="Time in the flight">
+      <select id="rate" aria-label="Playback speed"><option value="1">1×</option><option value="2" selected>2×</option><option value="4">4×</option><option value="8">8×</option></select>
+      <button id="follow" type="button" aria-pressed="true" title="The view turns with the drone (off: the view keeps its compass direction)">View turns with drone</button>
+    </div>
+    <div class="read" id="read"></div>
+  </footer>
+</div>
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+{
+  const $ = id => document.getElementById(id);
+  const embedded = document.getElementById("track");
+  const data = embedded ? JSON.parse(embedded.textContent) : await fetch("track.json").then(r => r.json());
+  const S = data.summary, P = data.path, samples = data.samples;
+  const T = S.duration_s;
+  const fmt = (v, d = 1) => Number(v).toFixed(d);
+  const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+  $("title").textContent = S.name;
+  document.title = S.name + " · flight track";
+  const facts = [["Duration", mmss(T)], ["Distance", fmt(S.path_length_m, 0) + " m"], ["Height", `${fmt(S.min_height_m)} to ${fmt(S.max_height_m)} m`],
+    ["Top speed", fmt(S.max_speed_mps) + " m/s"], ["360 pictures", S.pictures]];
+  if (S.gps_points) facts.push(["GPS", "yes (flight.kml)"]);
+  if (S.north && S.north.aligned) facts.push(["Map turned to true north", `path within ${fmt(S.north.gps_rms_m, 2)} m of GPS`]);
+  if (S.height_fix && S.height_fix.applied) facts.push(["Height drift removed", fmt(S.height_fix.end_minus_start_height_m, 2) + " m"]);
+  $("facts").innerHTML = facts.map(([k, v]) => `<span>${k} <b></b></span>`).join("");
+  [...$("facts").querySelectorAll("b")].forEach((b, i) => b.textContent = facts[i][1]);
+
+  // ---------- 3D path (east, north, up) -> three.js (x = east, y = up, z = -north)
+  const toV = p => new THREE.Vector3(p[0], p[2], -p[1]);
+  const pts = P.map(toV), times = P.map(p => p[3]);
+  const mapCanvas = $("map");
+  const mr = new THREE.WebGLRenderer({ canvas: mapCanvas, antialias: true });
+  mr.setPixelRatio(Math.min(devicePixelRatio, 2));
+  const ms = new THREE.Scene(); ms.background = new THREE.Color(0x121416);
+  const box = new THREE.Box3().setFromPoints(pts), size = box.getSize(new THREE.Vector3()), mid = box.getCenter(new THREE.Vector3());
+  const span = Math.max(size.x, size.z, size.y * 2, 5);
+  const mc = new THREE.PerspectiveCamera(45, 1, span / 500, span * 20);
+  const radius = box.getBoundingSphere(new THREE.Sphere()).radius;
+  // the whole path in view, seen from the south and 55 degrees above the horizon
+  const frame = () => {
+    const fovV = THREE.MathUtils.degToRad(mc.fov), fovH = 2 * Math.atan(Math.tan(fovV / 2) * mc.aspect);
+    const d = 1.1 * radius / Math.sin(Math.min(fovV, fovH) / 2), el = THREE.MathUtils.degToRad(55);
+    mc.position.copy(mid).add(new THREE.Vector3(0, d * Math.sin(el), d * Math.cos(el)));
+    mc.lookAt(mid);
+  };
+  const oc = new OrbitControls(mc, mapCanvas); oc.target.copy(mid); oc.enableDamping = true; oc.update();
+  const hmin = box.min.y, hmax = Math.max(box.max.y, hmin + 0.1);
+  const colorAt = h => new THREE.Color().setHSL(0.6 - 0.6 * (h - hmin) / (hmax - hmin), 0.75, 0.55);
+  const lg = new THREE.BufferGeometry().setFromPoints(pts);
+  lg.setAttribute("color", new THREE.Float32BufferAttribute(pts.flatMap(p => colorAt(p.y).toArray()), 3));
+  ms.add(new THREE.Line(lg, new THREE.LineBasicMaterial({ vertexColors: true })));
+  // shadow of the path on the ground plane, and a grid there
+  const ground = hmin - Math.max(size.y * 0.1, 0.5);
+  const sg = new THREE.BufferGeometry().setFromPoints(pts.map(p => new THREE.Vector3(p.x, ground, p.z)));
+  ms.add(new THREE.Line(sg, new THREE.LineBasicMaterial({ color: 0x3a4148 })));
+  const grid = new THREE.GridHelper(Math.ceil(span * 1.4 / 10) * 10, Math.ceil(span * 1.4 / 10), 0x2c3137, 0x22262b);
+  grid.position.set(mid.x, ground - 0.01, mid.z); ms.add(grid);
+  const dot = (c, r) => new THREE.Mesh(new THREE.SphereGeometry(r, 16, 10), new THREE.MeshBasicMaterial({ color: c }));
+  const R = span / 120;
+  const startM = dot(0x5fd38d, R); startM.position.copy(pts[0]); ms.add(startM);
+  const endM = dot(0xff6b5e, R); endM.position.copy(pts[pts.length - 1]); ms.add(endM);
+  const now = dot(0xf2b33d, R * 1.4); ms.add(now);
+  const stem = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]), new THREE.LineBasicMaterial({ color: 0xf2b33d }));
+  ms.add(stem);
+  const arrow = new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), new THREE.Vector3(), R * 7, 0xf2b33d, R * 3, R * 2); ms.add(arrow);
+  // picking: the 360 picture positions
+  const pickPts = new THREE.Points(new THREE.BufferGeometry().setFromPoints(samples.map(s => toV(s.p))), new THREE.PointsMaterial({ size: 0, visible: false }));
+  ms.add(pickPts);
+  const ray = new THREE.Raycaster(); ray.params.Points.threshold = R * 3;
+  let down = null;
+  mapCanvas.addEventListener("pointerdown", e => down = [e.clientX, e.clientY]);
+  mapCanvas.addEventListener("pointerup", e => {
+    if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
+    const r = mapCanvas.getBoundingClientRect();
+    ray.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1), mc);
+    const hit = ray.intersectObject(pickPts)[0];
+    if (hit) { setPlay(false); setTime(samples[hit.index].t); }
+  });
+
+  // ---------- 360 view: inside a sphere; the picture centre is the drone's forward direction
+  const panoCanvas = $("pano");
+  const pr = new THREE.WebGLRenderer({ canvas: panoCanvas, antialias: true });
+  pr.setPixelRatio(Math.min(devicePixelRatio, 2));
+  const ps = new THREE.Scene();
+  const pc = new THREE.PerspectiveCamera(80, 1, 0.1, 100);
+  const sphereG = new THREE.SphereGeometry(50, 64, 32); sphereG.scale(-1, 1, 1);
+  const sphereM = new THREE.MeshBasicMaterial({ color: 0x222222 });
+  ps.add(new THREE.Mesh(sphereG, sphereM));
+  // look direction: azimuth a (deg, clockwise from the picture centre) and elevation e; centre = -x
+  let lookA = 0, lookE = 0, worldA = null, follow = true;
+  const aim = a => { const r = THREE.MathUtils.degToRad(a), e = THREE.MathUtils.degToRad(lookE);
+    pc.lookAt(-Math.cos(e) * Math.cos(r), Math.sin(e), -Math.cos(e) * Math.sin(r)); };
+  let drag = null;
+  panoCanvas.addEventListener("pointerdown", e => { drag = [e.clientX, e.clientY]; panoCanvas.setPointerCapture(e.pointerId); });
+  panoCanvas.addEventListener("pointermove", e => {
+    if (!drag) return;
+    const k = pc.fov / panoCanvas.clientHeight;
+    lookA -= (e.clientX - drag[0]) * k; lookE = Math.max(-85, Math.min(85, lookE + (e.clientY - drag[1]) * k));
+    drag = [e.clientX, e.clientY]; if (!follow) worldA = lookA + cur.yaw;
+  });
+  panoCanvas.addEventListener("pointerup", () => drag = null);
+  panoCanvas.addEventListener("wheel", e => { e.preventDefault(); pc.fov = Math.max(30, Math.min(110, pc.fov * (1 + e.deltaY * 0.001))); pc.updateProjectionMatrix(); }, { passive: false });
+
+  // pictures: from files next to the page, or embedded (single-file version)
+  const imgUrl = name => {
+    const el = document.querySelector(`script[data-img="${name}"]`);
+    if (!el) return name;
+    const b = atob(el.textContent.trim()), u = new Uint8Array(b.length);
+    for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
+    return URL.createObjectURL(new Blob([u], { type: "image/jpeg" }));
+  };
+  const loader = new THREE.TextureLoader(), cache = new Map();
+  const tex = i => {
+    if (!cache.has(i)) {
+      const t = loader.load(imgUrl(samples[i].img), () => { if (i === shown) $("status").textContent = ""; });
+      t.colorSpace = THREE.SRGBColorSpace; t.minFilter = THREE.LinearFilter; t.generateMipmaps = false;
+      cache.set(i, t);
+      if (cache.size > 40) { const k = cache.keys().next().value; if (Math.abs(k - i) > 5) { cache.get(k).dispose(); cache.delete(k); } }
+    }
+    return cache.get(i);
+  };
+  let shown = -1;
+  const showPicture = i => {
+    if (i === shown) return;
+    shown = i; sphereM.map = tex(i); sphereM.color.set(0xffffff); sphereM.needsUpdate = true;
+    for (let k = 1; k <= 3; k++) if (i + k < samples.length) tex(i + k);
+  };
+
+  // ---------- time
+  const sampleAt = t => { let lo = 0, hi = samples.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (samples[m].t <= t) lo = m; else hi = m - 1; } return lo; };
+  const pathAt = t => {
+    let lo = 0, hi = times.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (times[m] <= t) lo = m; else hi = m - 1; }
+    const j = Math.min(lo + 1, pts.length - 1), f = times[j] > times[lo] ? (t - times[lo]) / (times[j] - times[lo]) : 0;
+    return { p: pts[lo].clone().lerp(pts[j], Math.max(0, Math.min(1, f))), i: lo };
+  };
+  const dist = [0]; for (let i = 1; i < pts.length; i++) dist.push(dist[i - 1] + pts[i].distanceTo(pts[i - 1]));
+  let t = 0, playing = false, cur = samples[0];
+  const setTime = v => {
+    t = Math.max(0, Math.min(T, v));
+    const i = sampleAt(t); cur = samples[i]; showPicture(i);
+    const { p, i: k } = pathAt(t);
+    now.position.copy(p); arrow.position.copy(p);
+    const y = THREE.MathUtils.degToRad(cur.yaw);          // heading, clockwise from north; north = -z
+    arrow.setDirection(new THREE.Vector3(Math.sin(y), 0, -Math.cos(y)));
+    stem.geometry.setFromPoints([p, new THREE.Vector3(p.x, ground, p.z)]);
+    if (!follow && worldA !== null) lookA = worldA - cur.yaw;
+    $("time").value = Math.round(t / T * 1000);
+    $("pantag").textContent = `360 view · ${mmss(cur.t)} · picture ${i + 1} of ${samples.length}`;
+    const pos = samples[i].p;
+    const items = [["Time", `${mmss(t)} / ${mmss(T)}`], [S.height_reference === "take-off" ? "Height above take-off" : "Height (from the start)", `${fmt(p.y)} m`], ["Speed", `${fmt(cur.speed)} m/s`],
+      ["Heading", `${Math.round((cur.yaw + 360) % 360)}°`], ["Flown", `${fmt(dist[k], 0)} m`], ["From take-off", `${fmt(Math.hypot(pos[0], pos[1]))} m`]];
+    if (cur.gps) items.push(["GPS", `${cur.gps[0].toFixed(6)}, ${cur.gps[1].toFixed(6)}`]);
+    $("read").innerHTML = items.map(() => `<span><span></span> <b></b></span>`).join("");
+    [...$("read").children].forEach((el, n) => { el.children[0].textContent = items[n][0]; el.children[1].textContent = items[n][1]; });
+    drawProfile();
+  };
+  const setPlay = on => { playing = on; $("play").textContent = on ? "Pause" : "Play"; };
+  $("play").onclick = () => { if (!playing && t >= T - 0.01) t = 0; setPlay(!playing); };
+  $("time").oninput = e => { setPlay(false); setTime(e.target.value / 1000 * T); };
+  $("follow").onclick = () => {
+    follow = !follow; $("follow").setAttribute("aria-pressed", follow);
+    $("follow").textContent = follow ? "View turns with drone" : "View keeps compass direction";
+    worldA = follow ? null : lookA + cur.yaw;
+  };
+  addEventListener("keydown", e => {
+    if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
+    if (e.code === "Space") { e.preventDefault(); $("play").click(); }
+    if (e.code === "ArrowRight") { setPlay(false); setTime(t + 1); }
+    if (e.code === "ArrowLeft") { setPlay(false); setTime(t - 1); }
+    if (e.code === "KeyF") { frame(); oc.target.copy(mid); oc.update(); }
+  });
+
+  // height profile under the timeline
+  const prof = $("profile"), pg = prof.getContext("2d");
+  const drawProfile = () => {
+    const w = prof.clientWidth, h = prof.clientHeight, d = devicePixelRatio;
+    if (prof.width !== w * d) { prof.width = w * d; prof.height = h * d; }
+    pg.setTransform(d, 0, 0, d, 0, 0); pg.clearRect(0, 0, w, h);
+    const x = tt => tt / T * w, y = v => h - 6 - (v - hmin) / (hmax - hmin) * (h - 14);
+    pg.strokeStyle = "#4fb0e8"; pg.lineWidth = 1.5; pg.beginPath();
+    pts.forEach((p, i) => i ? pg.lineTo(x(times[i]), y(p.y)) : pg.moveTo(x(times[i]), y(p.y))); pg.stroke();
+    pg.fillStyle = "#9aa3ad"; pg.font = "11px system-ui"; pg.fillText(`height ${fmt(hmin)}–${fmt(hmax)} m`, 6, 12);
+    pg.strokeStyle = "#f2b33d"; pg.lineWidth = 2; pg.beginPath(); pg.moveTo(x(t), 0); pg.lineTo(x(t), h); pg.stroke();
+  };
+  prof.addEventListener("click", e => { const r = prof.getBoundingClientRect(); setPlay(false); setTime((e.clientX - r.left) / r.width * T); });
+
+  let framed = false;
+  const fit = () => {
+    for (const [r, c, cam] of [[mr, mapCanvas, mc], [pr, panoCanvas, pc]]) {
+      r.setSize(c.clientWidth, c.clientHeight, false); cam.aspect = c.clientWidth / Math.max(c.clientHeight, 1); cam.updateProjectionMatrix();
+    }
+    if (!framed) { frame(); oc.update(); framed = true; }
+    drawProfile();
+  };
+  new ResizeObserver(fit).observe($("app"));
+  let last = performance.now();
+  const tick = nowT => {
+    const dt = Math.min((nowT - last) / 1000, 0.1); last = nowT;
+    if (playing) { setTime(t + dt * Number($("rate").value)); if (t >= T) setPlay(false); }
+    oc.update(); mr.render(ms, mc);
+    aim(lookA); pr.render(ps, pc);
+    requestAnimationFrame(tick);
+  };
+  fit(); setTime(0); requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>
