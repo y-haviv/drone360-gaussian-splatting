@@ -27,6 +27,7 @@ Current focus: a better-looking model that can be explored freely, not only alon
 | Poses from telemetry instead of COLMAP's mapper | tried: 3x faster pose step but -2.6 dB PSNR, not adopted ([report](experiments/2026-11-telemetry-sfm.md)) |
 | Global SfM (GLOMAP, COLMAP 4) | tried: needs the 8 crops as a camera rig; 8x faster pose step but -3.5 dB PSNR, not adopted ([report](experiments/2026-11-global-sfm.md)) |
 | Telemetry to choose image pairs for matching (spatial / loop closure), rig-aware bundle adjustment | idea |
+| Fast flight track without a model: path + 360 view at every point, GPS export, north alignment (`drone360.track`) | **done**: under a minute per flight; path within 0.13-0.44 m RMS of GPS ([track](drone360/track.md)) |
 | Decode the DJI Fly flight record (`DJIFlightRecord_*.txt`) with dji-log-parser | planned, needs the files |
 
 ## Data

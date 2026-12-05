@@ -52,6 +52,8 @@ Details: [docs/drone360/pipeline.md](docs/drone360/pipeline.md).
 | 12/2026 | Filling a gap in the flight | hold out the middle 20% of the flight, test there; 4 flights | high straight lines lose 1.6-2.6 dB 16+ m from the path, the orbit 7.7 dB, the indoor flight 8.7 dB: the closer the scene, the faster quality drops; an orbit is not better than a line | [gap test](docs/experiments/2026-12-gap-test.md) |
 | 12/2026 | Newer COLMAP mapper and GPS priors | COLMAP 3.11.1 mapper, with and without the drone's positions as priors, on the same matches | +2.4 dB on one flight, fails on another, equal on the garage (only with the priors); COLMAP 3.9.1 kept | [COLMAP version and GPS priors](docs/experiments/2026-12-colmap-version-gps-priors.md) |
 | 12/2026 | Accuracy against laser ground truth; value of extra passes | public handheld 360 dataset with LiDAR poses (Holo360D): a hall, a corridor, streets; same held-out loop trained with 0/1/2 nearby passes | camera path within 7 cm of the ground truth with dense frames (20-30 cm median where registration struggles); a parallel pass 1.4 m away +1.8 dB, the spot itself +5 dB | [ground truth and extra passes](docs/experiments/2026-12-ground-truth-holo360d.md) |
+| 12/2026 | Masks for what moves with the camera | Holo360D operator masks: greyed before COLMAP, ignored in training | hall: camera path 0.53 -> 0.04 m RMS, every frame placed; streets: more accurate but fewer frames placed | [masks](docs/experiments/2026-12-masks.md) |
+| 12/2026 | Flying inside the model | collision map from the model; Depth Anything V2 on rendered views; a simulated drone steering by it | walls closed on 99% of straight flights; the depth network alone avoids obstacles on 38 of 40 random flights (blind: 4 of 40) but cannot yet navigate the whole aisle (scale jumps between views) | [flying inside the model](docs/experiments/2026-12-flying-inside-the-model.md) |
 
 Each new dataset gets its own report in [`docs/experiments/`](docs/experiments) and a row here.
 
@@ -93,6 +95,13 @@ Rendered from the trained models; public DJI Avata 360 sample footage, run witho
   ground truth the COLMAP path is within 7 cm (dense frames, corridor) to 20-30 cm (median, harder scenes). On the
   same held-out loop, a parallel pass 1.4 m away adds +1.8 dB and covering the spot itself +5 dB - but only where
   the poses are right. ([details](docs/experiments/2026-12-ground-truth-holo360d.md))
+- **Hiding what moves with the camera makes the path far more accurate.** Masking the operator of a handheld
+  360 rig took the camera path on a hall from 0.53 m to 0.04 m RMS against LiDAR and placed every frame.
+  ([details](docs/experiments/2026-12-masks.md))
+- **A depth network can fly inside the blurred model.** Seeing only pictures rendered from the model, Depth
+  Anything V2 avoids obstacles on 38 of 40 random flights (a drone that does not look: 4 of 40); navigating the
+  whole aisle on its own still fails, because its scale jumps between views.
+  ([details](docs/experiments/2026-12-flying-inside-the-model.md))
 - **A newer COLMAP is not better everywhere.** On the same matches the 3.11.1 mapper gains 2.4 dB on one flight,
   fails on another and bends the garage path unless the drone's GPS positions are added as priors; 3.9.1 stays.
   ([details](docs/experiments/2026-12-colmap-version-gps-priors.md))
@@ -120,6 +129,7 @@ scripts\windows\setup.bat          :: install (once)
 scripts\windows\check.bat          :: check the installation
 scripts\windows\run.bat flight_pano.mp4 my_run --osv DJI_0001_D.OSV
 scripts\windows\web.bat my_run     :: browser viewer: walk through the model (WASD + mouse)
+scripts\windows\track.bat DJI_0001_D.OSV   :: fast: the flight path and the 360 view at every point, no model
 ```
 
 The input is the 360° panorama exported from DJI Studio ([how](docs/drone360/dji-studio-export.md)),
@@ -148,6 +158,7 @@ pytest -q
 | [Pipeline and usage](docs/drone360/pipeline.md) | steps, options, outputs, viewers, troubleshooting |
 | [Exporting from DJI Studio](docs/drone360/dji-studio-export.md) | preparing the input video |
 | [Telemetry](docs/drone360/telemetry.md) | reading the drone's data and validating the camera path |
+| [Fast flight track](docs/drone360/track.md) | the flight path and the 360 view at every point in under a minute, without a 3D model |
 | [Experiments](docs/experiments) | one report per dataset / experiment |
 | [Roadmap](docs/roadmap.md) | what comes next |
 
@@ -156,7 +167,8 @@ pytest -q
 ```
 ├── src/drone360/         pipeline code: frames, SfM, training, evaluation, telemetry, viewers
 ├── scripts/
-│   ├── windows/          setup / check / run / view / web / flythrough / pack
+│   ├── windows/          setup / check / run / view / web / flythrough / pack / track
+│   ├── depth_flight/     the flying-inside-the-model experiment (depth network, simulated drone)
 │   └── compare_runs.py   table comparing finished runs
 ├── requirements/         pinned dependencies
 ├── tests/                unit tests (CPU only; run by GitHub Actions)
