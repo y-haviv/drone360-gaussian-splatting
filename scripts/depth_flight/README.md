@@ -18,5 +18,8 @@ depth_venv\Scripts\python.exe -m pip install transformers==4.46.3
 | `sim_flight.py <run> <web dir> <src> <out> da\|blind\|oracle [offset] [scale]` | the closed-loop flights (route along the aisle and 40 random short flights) |
 | `sim_vm.py` | the same for `blind` / `oracle`, without a GPU |
 | `plot_sim.py`, `plot_B.py` | the figures |
+| `prep_scene.py <scene dir> [height]` | a SuperSplat walkable scene (`scene.ply` + `scene.voxel.json/.bin`): collision grid, flight height, random starts and routes ([report](../../docs/experiments/2026-12-public-model-flight.md)) |
+| `sim_splat.py <scene dir> <out> <mode> [K]` | the closed-loop flights in that scene, rendered with gsplat; modes `blind`, `oracle`, `da`, `da_vio`, `da_tri`, `da_map`, `da_vio_map`, `calib` (see the script's docstring) |
+| `plot_splat.py <scene dir> <runs> <out.png> <modes> [prefix]` | its top-view figure |
 
 The route in `sim_flight.py` (`START_L`, `END_L`: from 22 m to 100 m along the path) is the garage flight's out leg.

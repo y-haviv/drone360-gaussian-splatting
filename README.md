@@ -54,6 +54,7 @@ Details: [docs/drone360/pipeline.md](docs/drone360/pipeline.md).
 | 12/2026 | Accuracy against laser ground truth; value of extra passes | public handheld 360 dataset with LiDAR poses (Holo360D): a hall, a corridor, streets; same held-out loop trained with 0/1/2 nearby passes | camera path within 7 cm of the ground truth with dense frames (20-30 cm median where registration struggles); a parallel pass 1.4 m away +1.8 dB, the spot itself +5 dB | [ground truth and extra passes](docs/experiments/2026-12-ground-truth-holo360d.md) |
 | 12/2026 | Masks for what moves with the camera | Holo360D operator masks: greyed before COLMAP, ignored in training | hall: camera path 0.53 -> 0.04 m RMS, every frame placed; streets: more accurate but fewer frames placed | [masks](docs/experiments/2026-12-masks.md) |
 | 12/2026 | Flying inside the model | collision map from the model; Depth Anything V2 on rendered views; a simulated drone steering by it | walls closed on 99% of straight flights; the depth network alone avoids obstacles on 38 of 40 random flights (blind: 4 of 40) but cannot yet navigate the whole aisle (scale jumps between views) | [flying inside the model](docs/experiments/2026-12-flying-inside-the-model.md) |
+| 12/2026 | Autonomous flight in public models with collision geometry | three walkable SuperSplat scenes (CC BY 4.0); Depth Anything flies a virtual drone, the scenes' voxels judge | with the scale of every image from a few known points: every route completed (41/41, 77/77, 105/105 waypoints), at most 1/40 random flights with a collision; with one fixed scale 27/41, 49/77, 78/105 | [public model flight](docs/experiments/2026-12-public-model-flight.md) |
 
 Each new dataset gets its own report in [`docs/experiments/`](docs/experiments) and a row here.
 
@@ -102,6 +103,12 @@ Rendered from the trained models; public DJI Avata 360 sample footage, run witho
   Anything V2 avoids obstacles on 38 of 40 random flights (a drone that does not look: 4 of 40); navigating the
   whole aisle on its own still fails, because its scale jumps between views.
   ([details](docs/experiments/2026-12-flying-inside-the-model.md))
+- **With its scale fixed, the depth network can navigate.** In three sharp public models with their own collision
+  geometry, scaling every image from a few points of known distance (as visual-inertial odometry gives a real
+  drone) took the virtual drone through every waypoint of six routes in each, with a collision on at most 1 of 40
+  random flights; with one fixed scale it reached only 27 of 41, 49 of 77 and 78 of 105 waypoints. A simple image
+  tracker did not measure the scale well enough; a full visual-inertial odometry is the next step.
+  ([details](docs/experiments/2026-12-public-model-flight.md))
 - **A newer COLMAP is not better everywhere.** On the same matches the 3.11.1 mapper gains 2.4 dB on one flight,
   fails on another and bends the garage path unless the drone's GPS positions are added as priors; 3.9.1 stays.
   ([details](docs/experiments/2026-12-colmap-version-gps-priors.md))
@@ -143,8 +150,8 @@ plus the drone's `.OSV` file(s) for the telemetry. Options, outputs and troubles
 
 ## Tests
 
-Unit tests for the parts that run without a GPU (telemetry decoding and alignment, held-out split, quality
-versus distance, the browser export) run on every push (GitHub Actions) and locally with:
+Unit tests cover the parts that run without a GPU: telemetry decoding and alignment, held-out split, quality
+versus distance, the browser export, masks, the collision map, the flight track and the SuperSplat collision reader.
 
 ```bat
 pip install numpy pillow pytest
@@ -168,10 +175,10 @@ pytest -q
 ├── src/drone360/         pipeline code: frames, SfM, training, evaluation, telemetry, viewers
 ├── scripts/
 │   ├── windows/          setup / check / run / view / web / flythrough / pack / track
-│   ├── depth_flight/     the flying-inside-the-model experiment (depth network, simulated drone)
+│   ├── depth_flight/     depth network and simulated drone, in our model and in a public model
 │   └── compare_runs.py   table comparing finished runs
 ├── requirements/         pinned dependencies
-├── tests/                unit tests (CPU only; run by GitHub Actions)
+├── tests/                unit tests (CPU only)
 └── docs/                 method, experiments, figures
 ```
 

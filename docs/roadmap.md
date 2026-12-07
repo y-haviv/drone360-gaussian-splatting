@@ -36,3 +36,12 @@ Current focus: a better-looking model that can be explored freely, not only alon
 |---|---|
 | Longer flight of a building, inside and outside, one combined map | waiting for data |
 | Flight pattern with several heights / parallel passes over the same area | recommended for the next flight: the main limit found so far |
+
+## Autonomous flight
+
+| Item | Status |
+|---|---|
+| Depth Anything V2 on views rendered from our model; a virtual drone steering by it | **done**: avoids obstacles, cannot navigate the whole aisle with one fixed scale ([report](experiments/2026-12-flying-inside-the-model.md)) |
+| The same in public models with collision geometry (SuperSplat walkable scenes) | **done**: with the scale of every image from points of known distance, every route completed in three scenes ([report](experiments/2026-12-public-model-flight.md)) |
+| Scale from the images alone (tracked and triangulated features) | tried: right on average, but in only a third to a half of the images; not enough |
+| A full visual-inertial odometry for the scale; obstacle memory in 3D; tests on a real drone | next |
