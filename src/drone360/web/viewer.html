@@ -204,6 +204,15 @@ import * as GS from "@mkkellogg/gaussian-splats-3d";
   line.renderOrder = 10;
   line.visible = false;
   scene.add(line);
+  // Planned route (drone360.route), drawn with the flight path in blue
+  let routeLine = null;
+  if (meta.route && meta.route.length > 1) {
+    routeLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints(meta.route.map(p => new THREE.Vector3(...p))),
+      new THREE.LineBasicMaterial({ color: 0x2f8ae0, depthTest: false }));
+    routeLine.renderOrder = 10; routeLine.visible = false; scene.add(routeLine);
+    const sub = document.querySelector(".sub");
+    if (sub) sub.insertAdjacentHTML("beforeend", ' "Show path": <span style="color:#f2c230">yellow</span> = flown path, <span style="color:#2f8ae0">blue</span> = planned route.');
+  }
   // START / END labels at the ends of the flight path
   const label = (text, colour, pos) => {
     const c = document.createElement("canvas"); c.width = 256; c.height = 96;
@@ -222,7 +231,7 @@ import * as GS from "@mkkellogg/gaussian-splats-3d";
   drone.renderOrder = 12; drone.visible = false;
   scene.add(drone);
   const showPath = on => {
-    line.visible = on; markers.forEach(m => m.visible = on);
+    line.visible = on; markers.forEach(m => m.visible = on); if (routeLine) routeLine.visible = on;
     $("line").setAttribute("aria-pressed", on); $("line").textContent = on ? "Hide path" : "Show path";
   };
 

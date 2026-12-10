@@ -73,7 +73,7 @@ direction of motion measured by GPS to within 1 deg.
 **Indoor height drift.** In the garage the telemetry height ends 1.38 m below the start although the drone landed
 where it took off; the COLMAP camera path closes to a few centimetres ([telemetry](telemetry.md#height-drift)).
 `--close-height` removes such a drift linearly in time, only when the flight ends within 2 m (horizontally) of
-where it started. The horizontal path is not changed; it agrees with COLMAP to about 0.2 m.
+where it started. The horizontal path is not changed; it agrees with COLMAP to about 0.25 m.
 
 ## Speed
 
@@ -83,9 +83,9 @@ where it started. The horizontal path is not changed; it agrees with COLMAP to a
 | Public sample, 50 s | `.LRF` proxy, 51 pictures | 21 s |
 | Public sample (orbit), 36 s | `.OSV` (no proxy), 36 pictures | 90 s |
 
-## Not yet
+## Limits
 
 - **Flight record:** DJI's flight record (`DJIFlightRecord_*.txt`, from the remote controller / goggles) adds
   the aircraft's GPS and attitude at a higher rate. Reading it needs a free DJI developer key
-  ([telemetry](telemetry.md)); it will be added and checked on real files.
+  ([telemetry](telemetry.md)) and is not used.
 - The pictures are not levelled: when the drone banks, the horizon tilts.

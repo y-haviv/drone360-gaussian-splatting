@@ -234,8 +234,14 @@ def compare(transforms_json: Path, telemetry_csv: Path, frames_fps: float, crops
     if len(ks) < 4:
         raise RuntimeError("too few registered frames to compare")
 
+    # X is (north, east, up): a left-handed frame, while COLMAP's is right-handed. A rotation cannot map one onto
+    # the other, so a fit in X must mirror one axis, and on a nearly level flight it mirrors the height (the
+    # residual barely changes). The fit is therefore made in (east, north, up), which is right-handed; the
+    # aligned positions are turned back to (north, east, up) for the results and the figures.
+    XE = X[:, [1, 0, 2]]
+
     def at(ts):
-        return np.c_[[np.interp(ts, t, X[:, i]) for i in range(3)]].T
+        return np.c_[[np.interp(ts, t, XE[:, i]) for i in range(3)]].T
 
     t_frames = (ks - 1) / frames_fps          # time of each extracted frame in the video
     best = None
@@ -258,8 +264,8 @@ def compare(transforms_json: Path, telemetry_csv: Path, frames_fps: float, crops
     # Split the difference into horizontal and vertical parts. Indoors the drone's height estimate can drift
     # (garage flight: it ends 1.4 m below the take-off point although the drone landed where it took off),
     # while the horizontal position agrees with COLMAP to ~0.2 m.
-    A = (best["s"] * (best["R"] @ P.T).T) + best["t"]
-    B = at(t_frames + best["off"])
+    A = ((best["s"] * (best["R"] @ P.T).T) + best["t"])[:, [1, 0, 2]]
+    B = at(t_frames + best["off"])[:, [1, 0, 2]]
     d = A - B
     result["rms_horizontal_m"] = round(float(np.sqrt((np.linalg.norm(d[:, :2], axis=1) ** 2).mean())), 3)
     result["rms_vertical_m"] = round(float(np.sqrt((d[:, 2] ** 2).mean())), 3)
@@ -272,7 +278,6 @@ def compare(transforms_json: Path, telemetry_csv: Path, frames_fps: float, crops
         import matplotlib
         matplotlib.use("Agg")
         import matplotlib.pyplot as plt
-        A = (best["s"] * (best["R"] @ P.T).T) + best["t"]
         fig, ax = plt.subplots(figsize=(7, 7))
         ax.plot(X[:, 1], X[:, 0], "-", color="0.6", lw=2, label="Drone telemetry (video metadata)")
         sc = ax.scatter(A[:, 1], A[:, 0], c=res, cmap="plasma", s=28, zorder=3, label="COLMAP camera positions (aligned)")

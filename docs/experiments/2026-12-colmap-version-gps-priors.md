@@ -31,25 +31,25 @@ its mapper registered only 10-52% of a flight that 3.9.1 registers fully, so the
 | Flight | 3.9.1 (pipeline) | 3.11.1 plain | 3.11.1 + GPS priors |
 |---|---|---|---|
 | `_0002` straight line, 1.8 s | 184/184, 0.52 m | 184/184, same | 184/184, same |
-| `_0003` climb, 1.8 s | 28.65 dB, 2.51 m | **31.02 dB, 0.52 m** | **31.23 dB, 0.52 m** |
+| `_0003` climb, 1.8 s | 28.65 dB, 2.52 m | **31.02 dB, 0.25 m** | **31.23 dB, 0.25 m** |
 | `_0001` straight line, 0.6 s (dense) | 672/672, 34.64 dB | **2.5% registered (fails)** | **5.4% registered (fails)** |
-| garage, 0.9 s | 27.56 dB, 0.83 m | 1278/1280, bent path: 24.95 dB, 4.17 m | 27.59 dB, 0.83 m |
+| garage, 0.9 s | 27.56 dB, 0.43 m | 1278/1280, bent path: 24.95 dB, 4.11 m | 27.59 dB, 0.43 m |
 
 dB = held-out PSNR; m = RMS distance between the camera path and the telemetry path.
 
-- On `_0003` (frames 1.8 s apart) the newer mapper alone gives +2.4 dB and a 5x smaller path error. The GPS priors
+- On `_0003` (frames 1.8 s apart) the newer mapper alone gives +2.4 dB and a 10x smaller path error. The GPS priors
   add only +0.2 dB (within run-to-run noise: the one bad view of the plain run is a training artifact, a dark
   semi-transparent layer in front of the camera, not a pose error).
 - On `_0001` (dense frames, 0.6 s apart) the newer mapper fails: it restarts the model dozens of times and
   images that see over a thousand 3D points still fail to register. The priors do not rescue it.
-- On the garage the plain newer mapper bends the path (-2.6 dB, 4.2 m from the telemetry); with the priors it
+- On the garage the plain newer mapper bends the path (-2.6 dB, 4.1 m from the telemetry); with the priors it
   returns exactly the 3.9.1 result.
-- The `_0003` gain can also be had with 3.9.1 by using denser frames (0.9 s: 31.98 dB, 0.51 m).
+- The `_0003` gain can also be had with 3.9.1 by using denser frames (0.9 s: 31.98 dB, 0.25 m).
 
 <img src="../images/drone360_colmap_versions_psnr.png" width="520">
 
 **Garage camera path vs telemetry, COLMAP 3.11.1 without (left) and with (right) the GPS priors.** Without them
-the end of the path flies off by up to 15 m; with them it follows the telemetry (0.83 m RMS, as COLMAP 3.9.1).
+the end of the path flies off by up to 15 m; with them it follows the telemetry (0.43 m RMS, as COLMAP 3.9.1).
 
 <img src="../images/drone360_garage_colmap311_plain_vs_priors.png" width="760">
 

@@ -57,12 +57,14 @@ Implementation: [`src/drone360/telemetry.py`](../../src/drone360/telemetry.py).
 
 For each extracted frame, the camera centre from COLMAP (the mean of its 8 crops, which share one centre) is
 paired with the telemetry position at the same video time. A similarity transform (scale, rotation,
-translation; Umeyama) aligns the two paths.
+translation; Umeyama) aligns the two paths. The telemetry's north-east-up axes are first reordered to
+east-north-up, a right-handed frame like COLMAP's: a rotation cannot map a left-handed frame onto a right-handed
+one, and the fit would then mirror one axis (on a nearly level flight, the height).
 
 | Garage flight | Value |
 |---|---|
-| RMS position difference | **0.86 m** over a 175 m path |
-| Scale | 7.37 m per COLMAP unit → the model can be expressed in metres |
+| RMS position difference | **0.44 m** over a 175 m path |
+| Scale | 7.38 m per COLMAP unit → the model can be expressed in metres |
 | Time offset | < 1 frame interval: clocks agree |
 
 ![COLMAP vs telemetry](../images/drone360_colmap_vs_telemetry.png)
@@ -71,28 +73,28 @@ translation; Umeyama) aligns the two paths.
 
 ## Height drift
 
-Splitting the difference by axis shows that almost all of it is height:
+Splitting the difference by axis shows that the largest part is height:
 
 | Garage flight | RMS |
 |---|---|
-| x | 0.21 m |
-| y | 0.12 m |
-| **height** | **0.83 m** |
+| x (north) | 0.22 m |
+| y (east) | 0.14 m |
+| **height** | **0.35 m** |
 
 ![Height: telemetry vs COLMAP](../images/drone360_height_drift.png)
 
-*Top: height relative to take-off from three telemetry sources (OSV position, OSV altitude, SRT relative
-altitude, which agree with each other) and from COLMAP. Middle: COLMAP minus telemetry per axis.
+*Top: height relative to take-off from two telemetry sources (OSV position and OSV altitude, which agree with
+each other and with the SRT relative altitude) and from COLMAP. Middle: COLMAP minus telemetry per axis.
 Bottom: the drone's vertical velocity.*
 
 Findings:
 
 - The drone **landed where it took off** (0.4 m apart horizontally). The **COLMAP height returns to its
-  start value (within 0.06 m)**, while **every telemetry height source ends 1.3–1.4 m below the start**.
+  start value (within 0.03 m)**, while **every telemetry height source ends 1.3–1.4 m below the start**.
   So the drift is in the telemetry, not in the reconstruction.
 - In the telemetry the height changes in **short steps** (vertical-velocity spikes of 0.2–1 m/s lasting
   < 1 s) instead of smooth motion. After the first 25 s it only steps **down**; the slow climbs that COLMAP
-  shows around 40–85 s and 105–140 s never appear.
+  shows around 55–85 s and 100–128 s never appear.
 - This matches the hypothesis that climbs are missed while descents are recorded, which accumulates a height
   offset. A likely cause is the drone's indoor height estimate (barometer and/or downward sensors in a closed
   garage, possibly affected by the cars below the path); this has not been verified.

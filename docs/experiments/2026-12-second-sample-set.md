@@ -30,9 +30,9 @@ Export and frame spacing as in the first set (panorama 3840x1920, one frame ever
 
 | Clip | Frames | Images registered | Held-out PSNR / SSIM / LPIPS | Worst view | Path vs telemetry (RMS) | Total time |
 |---|---|---|---|---|---|---|
-| orbit `_0033` | 40 | 320/320 | 30.19 / 0.912 / 0.149 | 28.0 dB | 0.11 m (max 0.22 m) | 55 min |
-| indoor `_0077` | 174 | 1390/1392 | 27.69 / 0.915 / 0.142 | 18.8 dB * | 0.17 m | 190 min |
-| pond climb `_0026` | 59 | 472/472 | 30.09 / 0.867 / 0.217 | 20.9 dB | 0.55 m (vertical 0.05 m) | 65 min |
+| orbit `_0033` | 40 | 320/320 | 30.19 / 0.912 / 0.149 | 28.0 dB | 0.10 m (max 0.21 m) | 55 min |
+| indoor `_0077` | 174 | 1390/1392 | 27.69 / 0.915 / 0.142 | 18.8 dB * | 0.06 m | 190 min |
+| pond climb `_0026` | 59 | 472/472 | 30.09 / 0.867 / 0.217 | 20.9 dB | 0.14 m (vertical 0.05 m) | 65 min |
 | forest | 24 ** | 192/192 | 19.89 / 0.605 / 0.285 | 17.7 dB | - (no telemetry) | 79 min |
 | forest, denser | 72 *** | 576/576 | **24.13 / 0.803 / 0.174** | 22.0 dB | - (no telemetry) | 125 min |
 | lake | - | 2/232 | failed (clear error, no crash) | - | - | ~10 min |

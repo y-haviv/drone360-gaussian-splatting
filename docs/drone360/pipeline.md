@@ -198,4 +198,5 @@ environment check verifies them. Both are marked with the comment `drone360 patc
 | COLMAP GPU check fails, everything else OK | fine: CPU SIFT is used automatically (slower) |
 | `registered only N/M images` | COLMAP could not connect the frames (blur, fast turns, little overlap); try `--every 1.2` |
 | `path has non-English characters` | move the folder to e.g. `C:\drone360` |
+| training stops at once with `CUDA error: out of memory` in `pin_memory` | too many images for the computer's memory (a long flight, ~5,000 crops): train on part of the frames (list every second 360 frame as `"drop"` in `runs\<name>\state\split.json`, then the same command with `--eval-split custom --from-step train`) or use `--downscale 2` |
 | a step failed | read `runs\<name>\logs\<step>.log`, fix, run the same command again |

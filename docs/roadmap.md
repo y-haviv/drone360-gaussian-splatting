@@ -28,14 +28,14 @@ Current focus: a better-looking model that can be explored freely, not only alon
 | Global SfM (GLOMAP, COLMAP 4) | tried: needs the 8 crops as a camera rig; 8x faster pose step but -3.5 dB PSNR, not adopted ([report](experiments/2026-11-global-sfm.md)) |
 | Telemetry to choose image pairs for matching (spatial / loop closure), rig-aware bundle adjustment | idea |
 | Fast flight track without a model: path + 360 view at every point, GPS export, north alignment (`drone360.track`) | **done**: under a minute per flight; path within 0.13-0.44 m RMS of GPS ([track](drone360/track.md)) |
-| Decode the DJI Fly flight record (`DJIFlightRecord_*.txt`) with dji-log-parser | planned, needs the files |
+| Decode the DJI Fly flight record (`DJIFlightRecord_*.txt`) with dji-log-parser | idea |
 
 ## Data
 
 | Item | Status |
 |---|---|
-| Longer flight of a building, inside and outside, one combined map | waiting for data |
-| Flight pattern with several heights / parallel passes over the same area | recommended for the next flight: the main limit found so far |
+| Indoor flight through a building (6 min 46 s, corridors on two floors) | **done** ([report](experiments/2026-12-building-flight-route.md)) |
+| Capture with several heights / parallel passes over the same area | recommended: the main limit found ([gap test](experiments/2026-12-gap-test.md)) |
 
 ## Autonomous flight
 
@@ -44,4 +44,5 @@ Current focus: a better-looking model that can be explored freely, not only alon
 | Depth Anything V2 on views rendered from our model; a virtual drone steering by it | **done**: avoids obstacles, cannot navigate the whole aisle with one fixed scale ([report](experiments/2026-12-flying-inside-the-model.md)) |
 | The same in public models with collision geometry (SuperSplat walkable scenes) | **done**: with the scale of every image from points of known distance, every route completed in three scenes ([report](experiments/2026-12-public-model-flight.md)) |
 | Scale from the images alone (tracked and triangulated features) | tried: right on average, but in only a third to a half of the images; not enough |
+| A route planned on the collision map of our own model (A*, kept away from the walls), shown in the viewer | **done**: indoor building flight, 131 m route to the four farthest places and back ([report](experiments/2026-12-building-flight-route.md), `drone360.route`) |
 | A full visual-inertial odometry for the scale; obstacle memory in 3D; tests on a real drone | next |

@@ -28,13 +28,13 @@ default frame spacing (one frame every 1.8 s) and with one frame every 0.9 s (th
 
 | Clip | Run | Frames | Images registered | Held-out PSNR / SSIM / LPIPS | Worst / median view | Path vs telemetry (RMS) | Total time |
 |---|---|---|---|---|---|---|---|
-| _0002 (54 m) | s1, 1.8 s | 23 | 184/184 | 31.40 / 0.900 / 0.166 | 19.5 / 32.6 dB | 0.52 m (vertical 0.07 m) | 69 min |
-| _0002 (54 m) | **s2, 0.9 s** | 46 | 368/368 | **35.08 / 0.952 / 0.118** | 32.3 / 35.1 dB | **0.11 m** (vertical 0.05 m) | 67 min |
-| _0001 (107 m) | **s5, 1.8 s, retried at 1.2 s** * | 42 | 336/336 | **35.85 / 0.958 / 0.089** | 32.4 / 35.8 dB | **0.21 m** (vertical 0.06 m) | 90 min |
+| _0002 (54 m) | s1, 1.8 s | 23 | 184/184 | 31.40 / 0.900 / 0.166 | 19.5 / 32.6 dB | 0.52 m (vertical 0.06 m) | 69 min |
+| _0002 (54 m) | **s2, 0.9 s** | 46 | 368/368 | **35.08 / 0.952 / 0.118** | 32.3 / 35.1 dB | **0.10 m** (vertical 0.04 m) | 67 min |
+| _0001 (107 m) | **s5, 1.8 s, retried at 1.2 s** * | 42 | 336/336 | **35.85 / 0.958 / 0.089** | 32.4 / 35.8 dB | **0.21 m** (vertical 0.04 m) | 90 min |
 | _0001 (107 m) | s3, 0.9 s, retried at 0.6 s * | 84 | 672/672 | 34.64 / 0.947 / 0.097 | 27.3 / 34.4 dB | 1.15 m (one 4.5 m jump) | 231 min |
-| _0003 (climb) | s6, 1.8 s | 26 | 208/208 | 28.65 / 0.858 / 0.170 | 21.3 / 29.2 dB | 2.51 m (vertical 0.69 m) | 48 min |
-| _0003 (climb) | **s4, 0.9 s** | 52 | 416/416 | **31.98 / 0.923 / 0.126** | 21.6 / 31.9 dB | **0.51 m** (vertical 0.09 m) | 80 min |
-| garage | e6 | 160 | 1279/1280 | 27.56 / 0.909 / 0.274 | 20.9 / 27.4 dB | 0.83 m (vertical 0.81 m) | 110 min |
+| _0003 (climb) | s6, 1.8 s | 26 | 208/208 | 28.65 / 0.858 / 0.170 | 21.3 / 29.2 dB | 2.52 m (vertical 0.65 m) | 48 min |
+| _0003 (climb) | **s4, 0.9 s** | 52 | 416/416 | **31.98 / 0.923 / 0.126** | 21.6 / 31.9 dB | **0.25 m** (vertical 0.08 m) | 80 min |
+| garage | e6 | 160 | 1279/1280 | 27.56 / 0.909 / 0.274 | 20.9 / 27.4 dB | 0.43 m (vertical 0.37 m) | 110 min |
 
 The best run of each clip is in bold; the sections below show it.
 
@@ -94,8 +94,8 @@ approximate comparison; the agreement with the GPS path does not depend on the f
 
 - A different motion from everything before: straight up, with almost no horizontal movement. Every image
   registered on the first attempt at both spacings.
-- The reconstructed height follows the GPS height to 9 cm over the 111 m climb (run s4).
-- One frame every 0.9 s instead of 1.8 s: +3.3 dB and 2.51 -> 0.51 m from GPS.
+- The reconstructed height follows the GPS height to 8 cm over the 111 m climb (run s4).
+- One frame every 0.9 s instead of 1.8 s: +3.3 dB and 2.52 -> 0.25 m from GPS.
 
 ## Findings
 
@@ -107,8 +107,8 @@ approximate comparison; the agreement with the GPS path does not depend on the f
   recovered all images both times.
 - **Denser is not always better after a failed start.** The dense model of clip `_0001` kept a weak link where
   its first attempt had split.
-- **Height agrees outdoors.** The vertical difference between the COLMAP path and the telemetry is 5-9 cm on
-  the good runs, against ~0.8 m in the garage. This supports the earlier finding that the garage's height error
+- **Height agrees outdoors.** The vertical difference between the COLMAP path and the telemetry is 4-8 cm on
+  the good runs, against ~0.35 m in the garage. This supports the earlier finding that the garage's height error
   comes from the drone's height estimate indoors, not from the pipeline
   ([height drift](../drone360/telemetry.md#height-drift)).
 - **The PSNR is not directly comparable with the garage.** About half of every crop is sky, which is smooth
